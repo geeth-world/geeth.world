@@ -1,0 +1,293 @@
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { apiCall, apiPost, LoginError } from './login-api';
+import { encodeQr, qrPath } from './qr';
+
+interface AccountSession {
+  id: string;
+  current: boolean;
+  device: string;
+  ip: string | null;
+  signed_in_at: string;
+  last_active_at: string;
+  strong: boolean;
+}
+
+interface AccountPasskey {
+  id: string;
+  name: string;
+  synced: boolean;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+interface Overview {
+  user: { email: string; name: string | null; email_verified: boolean };
+  mfa: { totp: boolean; recovery_codes_left: number };
+  authenticators: { id: string; name: string; paired_at: string; last_used_at: string | null }[];
+  sessions: AccountSession[];
+  passkeys: AccountPasskey[];
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+/**
+ * geeth.world/account?tenant=<slug>: where you are signed in and which passkeys you have.
+ * Everything here acts through the SSO session cookie; there is no token in the page.
+ */
+@Component({
+  selector: 'app-root',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <main class="card wide">
+      <p class="brand">geeth.world</p>
+
+      @if (state() === 'loading') {
+        <p class="muted" role="status">Loading…</p>
+      } @else if (state() === 'signed-out') {
+        <h1>Your account</h1>
+        <p class="muted">You're not signed in here. Sign in through any app that uses geeth.world, then come back.</p>
+      } @else if (overview(); as data) {
+        <h1>Your account</h1>
+        <p class="muted">{{ data.user.email }}@if (!data.user.email_verified) { · email not verified yet }</p>
+
+        @if (error(); as message) {
+          <p class="error" role="alert">{{ message }}</p>
+        }
+
+        <h2>Where you're signed in</h2>
+        <ul class="list">
+          @for (s of data.sessions; track s.id) {
+            <li>
+              <div>
+                <strong>{{ s.device }}</strong>
+                @if (s.current) { <span class="badge">This device</span> }
+                <p class="meta">Signed in {{ when(s.signed_in_at) }} · active {{ when(s.last_active_at) }}@if (s.ip) { · {{ s.ip }} }</p>
+              </div>
+              <button type="button" class="secondary small" (click)="signOut(s)" [disabled]="busy()">Sign out</button>
+            </li>
+          }
+        </ul>
+
+        <h2>Passkeys</h2>
+        @if (data.passkeys.length === 0) {
+          <p class="muted">No passkeys yet. You'll be offered one the next time you sign in with your password.</p>
+        } @else {
+          <ul class="list">
+            @for (p of data.passkeys; track p.id) {
+              <li>
+                <div>
+                  <strong>{{ p.name }}</strong>
+                  @if (p.synced) { <span class="badge">Synced</span> }
+                  <p class="meta">Added {{ when(p.created_at) }}@if (p.last_used_at) { · last used {{ when(p.last_used_at) }} }</p>
+                </div>
+                <button type="button" class="secondary small" (click)="removePasskey(p)" [disabled]="busy()">Remove</button>
+              </li>
+            }
+          </ul>
+        }
+        <h2>Two-step verification</h2>
+        @if (recoveryCodes(); as codes) {
+          <p>Save these recovery codes somewhere safe, like a password manager. Each one signs you in once if you lose your phone.</p>
+          <pre class="codes">{{ codes.join('\n') }}</pre>
+          <div class="row">
+            <button type="button" class="secondary small" (click)="copy(codes.join('\n'))">Copy</button>
+            <button type="button" class="small" (click)="recoveryCodes.set(null)">I've saved them</button>
+          </div>
+        } @else if (totpSetup(); as setup) {
+          <ol class="steps">
+            <li>Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) and scan this code.</li>
+          </ol>
+          @if (qr(setup.otpauth_uri); as code) {
+            <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="QR code for your authenticator app">
+              <rect [attr.width]="code.size" [attr.height]="code.size" fill="#fff" />
+              <path [attr.d]="code.path" fill="#000" />
+            </svg>
+          }
+          <ol class="steps" start="2">
+            <li>Can't scan? Choose “enter a setup key” and type <code class="key">{{ grouped(setup.secret) }}</code>,
+              or <a [href]="setup.otpauth_uri">open it in the app</a> on this device.</li>
+            <li>Enter the 6-digit code the app shows.</li>
+          </ol>
+          <form class="inline" (submit)="confirmTotp($event, setupCode)" novalidate>
+            <input #setupCode inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" aria-label="Code from the app" [disabled]="busy()" />
+            <button type="submit" class="small" [disabled]="busy()">Turn on</button>
+            <button type="button" class="secondary small" (click)="totpSetup.set(null)" [disabled]="busy()">Cancel</button>
+          </form>
+        } @else if (data.mfa.totp) {
+          <p>On. Signing in with your password also asks for a code from your authenticator app.
+            {{ data.mfa.recovery_codes_left }} recovery codes left.</p>
+          <form class="inline" (submit)="$event.preventDefault()" novalidate>
+            <input #manageCode inputmode="numeric" autocomplete="one-time-code" maxlength="14" placeholder="Code from the app" aria-label="Code from the app" [disabled]="busy()" />
+            <button type="button" class="secondary small" (click)="newRecoveryCodes(manageCode)" [disabled]="busy()">New recovery codes</button>
+            <button type="button" class="secondary small" (click)="disableTotp(manageCode)" [disabled]="busy()">Turn off</button>
+          </form>
+        } @else {
+          <p class="muted">Add a code from an authenticator app as a second step after your password.</p>
+          <button type="button" class="secondary small" (click)="startTotp()" [disabled]="busy()">Set up an authenticator app</button>
+        }
+
+        <h2>Phones that approve sign-ins</h2>
+        @if (pairing(); as pair) {
+          <p>Open the geeth.world authenticator app on your phone, choose “Pair”, and scan this code. It works once, for 10 minutes.</p>
+          @if (qr(pair.link); as code) {
+            <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="Pairing QR code">
+              <rect [attr.width]="code.size" [attr.height]="code.size" fill="#fff" />
+              <path [attr.d]="code.path" fill="#000" />
+            </svg>
+          }
+          <p class="hint">Can't scan? Copy the pairing link into the app: <button type="button" class="link inline-link" (click)="copy(pair.link)">copy link</button></p>
+          <button type="button" class="secondary small" (click)="donePairing()">Done</button>
+        } @else {
+          @if (data.authenticators.length) {
+            <ul class="list">
+              @for (d of data.authenticators; track d.id) {
+                <li>
+                  <div>
+                    <strong>{{ d.name }}</strong>
+                    <p class="meta">Paired {{ when(d.paired_at) }}@if (d.last_used_at) { · last used {{ when(d.last_used_at) }} }</p>
+                  </div>
+                  <button type="button" class="secondary small" (click)="removePhone(d)" [disabled]="busy()">Remove</button>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="muted">Approve sign-ins with a tap on your phone instead of typing codes.</p>
+          }
+          <button type="button" class="secondary small" (click)="startPairing()" [disabled]="busy()">Pair a phone</button>
+        }
+
+        <p class="hint">Don't recognize a device or passkey? Remove it and reset your password.</p>
+      }
+    </main>
+  `,
+})
+export class AccountPage {
+  private readonly tenant = new URLSearchParams(window.location.search).get('tenant') ?? '';
+  protected readonly state = signal<'loading' | 'ready' | 'signed-out'>('loading');
+  protected readonly overview = signal<Overview | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly error = signal<string | null>(null);
+  protected readonly when = when;
+  protected readonly totpSetup = signal<{ secret: string; otpauth_uri: string } | null>(null);
+  protected readonly recoveryCodes = signal<string[] | null>(null);
+  protected readonly pairing = signal<{ link: string } | null>(null);
+  /** The setup link as a QR code (with a 4-module quiet zone); null if it cannot be encoded. */
+  protected readonly qr = (text: string): { size: number; path: string } | null => {
+    try {
+      const code = encodeQr(text);
+      return { size: code.size + 8, path: qrPath(code) };
+    } catch {
+      return null;
+    }
+  };
+  /** 'JBSW Y3DP EHPK 3PXP': easier to type into a phone. */
+  protected readonly grouped = (secret: string) => secret.match(/.{1,4}/g)?.join(' ') ?? secret;
+
+  constructor() {
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    try {
+      this.overview.set(await apiCall<Overview>(`/account/overview?tenant=${encodeURIComponent(this.tenant)}`));
+      this.state.set('ready');
+    } catch (err) {
+      if (err instanceof LoginError && err.code === 'not_signed_in') return this.state.set('signed-out');
+      this.state.set('ready');
+      this.fail(err);
+    }
+  }
+
+  protected async signOut(session: AccountSession): Promise<void> {
+    const question = session.current ? 'Sign out of this device?' : `Sign out of ${session.device}? Every app on it will be signed out.`;
+    if (!confirm(question)) return;
+    await this.act(async () => {
+      await apiPost('/account/sessions/revoke', { tenant: this.tenant, session_id: session.id });
+      if (session.current) return this.state.set('signed-out');
+      await this.load();
+    });
+  }
+
+  protected async removePasskey(passkey: AccountPasskey): Promise<void> {
+    if (!confirm(`Remove the passkey "${passkey.name}"? You won't be able to sign in with it any more.`)) return;
+    await this.act(async () => {
+      await apiPost('/account/passkeys/delete', { tenant: this.tenant, credential_id: passkey.id });
+      await this.load();
+    });
+  }
+
+  protected async startTotp(): Promise<void> {
+    await this.act(async () => this.totpSetup.set(await apiPost('/account/totp/setup', { tenant: this.tenant })));
+  }
+
+  protected async confirmTotp(event: Event, code: HTMLInputElement): Promise<void> {
+    event.preventDefault();
+    await this.act(async () => {
+      const result = await apiPost<{ recovery_codes: string[] }>('/account/totp/confirm', { tenant: this.tenant, code: code.value.trim() });
+      this.totpSetup.set(null);
+      this.recoveryCodes.set(result.recovery_codes);
+      await this.load();
+    });
+  }
+
+  protected async newRecoveryCodes(code: HTMLInputElement): Promise<void> {
+    await this.act(async () => {
+      const result = await apiPost<{ recovery_codes: string[] }>('/account/recovery-codes', { tenant: this.tenant, code: code.value.trim() });
+      this.recoveryCodes.set(result.recovery_codes);
+      await this.load();
+    });
+  }
+
+  protected async disableTotp(code: HTMLInputElement): Promise<void> {
+    if (!confirm('Turn off two-step verification? Your password alone will sign you in.')) return;
+    await this.act(async () => {
+      await apiPost('/account/totp/disable', { tenant: this.tenant, code: code.value.trim() });
+      await this.load();
+    });
+  }
+
+  protected async startPairing(): Promise<void> {
+    await this.act(async () => {
+      const result = await apiPost<{ pairing_link: string; recovery_codes?: string[] }>('/account/authenticator/pair', { tenant: this.tenant });
+      this.pairing.set({ link: result.pairing_link });
+      // First second factor: recovery codes come with it so a lost phone never locks the account.
+      if (result.recovery_codes) this.recoveryCodes.set(result.recovery_codes);
+    });
+  }
+
+  protected async donePairing(): Promise<void> {
+    this.pairing.set(null);
+    await this.load();
+  }
+
+  protected async removePhone(device: { id: string; name: string }): Promise<void> {
+    if (!confirm(`Remove "${device.name}"? It will no longer be able to approve sign-ins.`)) return;
+    await this.act(async () => {
+      await apiPost('/account/authenticator/delete', { tenant: this.tenant, device_id: device.id });
+      await this.load();
+    });
+  }
+
+  protected copy(text: string): void {
+    void navigator.clipboard?.writeText(text);
+  }
+
+  private async act(action: () => Promise<unknown>): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await action();
+    } catch (err) {
+      if (err instanceof LoginError && err.code === 'not_signed_in') this.state.set('signed-out');
+      else this.fail(err);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private fail(err: unknown): void {
+    if (err instanceof LoginError && err.description) this.error.set(err.description);
+    else this.error.set("Something went wrong. Try again.");
+  }
+}
