@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { apiCall, apiPost, LoginError } from './login-api';
 import { encodeQr, qrPath } from './qr';
 
@@ -27,6 +27,19 @@ interface Overview {
   sessions: AccountSession[];
   passkeys: AccountPasskey[];
 }
+
+/** GET /account/identity */
+interface IdentityStatus {
+  status: 'none' | 'pending' | 'verified' | 'rejected';
+  submitted_at?: string | null;
+  verified_at?: string | null;
+  decided_at?: string | null;
+  reason?: string | null;
+  document_type?: string | null;
+  country?: string | null;
+}
+
+const DOCUMENTS: Record<string, string> = { passport: 'passport', driver_license: "driver's licence", id_card: 'ID card' };
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -156,6 +169,38 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
           <button type="button" class="secondary small" (click)="startPairing()" [disabled]="busy()">Pair a phone</button>
         }
 
+        <h2>Verify your identity</h2>
+        @switch (identity()?.status) {
+          @case ('verified') {
+            <p>Your ID is verified ({{ documentLabel(identity()!.document_type) }}, {{ identity()!.country }})@if (identity()!.verified_at; as at) {, since {{ when(at) }}}.</p>
+          }
+          @case ('pending') {
+            <p class="muted">Your ID photos were sent@if (identity()!.submitted_at; as at) { {{ when(at) }}} and are waiting for review. This page updates when there is an answer.</p>
+          }
+          @default {
+            @if (identity()?.status === 'rejected') {
+              <p class="error" role="alert">Your last ID check was not accepted@if (identity()!.reason; as reason) {: {{ reason }}}. You can try again.</p>
+            }
+            @if (capture(); as cap) {
+              <p>Scan this code with your phone's camera and follow the steps: a photo of your ID, then a selfie. The link works once, for 30 minutes.</p>
+              @if (qr(cap.url); as code) {
+                <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="QR code to continue on your phone">
+                  <rect [attr.width]="code.size" [attr.height]="code.size" fill="#fff" />
+                  <path [attr.d]="code.path" fill="#000" />
+                </svg>
+              }
+              <p class="hint">Already on a phone? <a [href]="cap.url">Continue on this device</a> · <button type="button" class="link inline-link" (click)="copy(cap.url)">copy link</button></p>
+              <button type="button" class="secondary small" (click)="stopCapture()">Cancel</button>
+            } @else {
+              <p class="muted">
+                Some apps need to know who you really are. Take a photo of your passport, driver's licence or ID card
+                and a selfie; an administrator compares them. Your photos are kept encrypted for a limited time, then deleted.
+              </p>
+              <button type="button" class="secondary small" (click)="startIdentity()" [disabled]="busy()">Verify your ID</button>
+            }
+          }
+        }
+
         <p class="hint">Don't recognize a device or passkey? Remove it and reset your password.</p>
       }
     </main>
@@ -171,6 +216,11 @@ export class AccountPage {
   protected readonly totpSetup = signal<{ secret: string; otpauth_uri: string } | null>(null);
   protected readonly recoveryCodes = signal<string[] | null>(null);
   protected readonly pairing = signal<{ link: string } | null>(null);
+  protected readonly identity = signal<IdentityStatus | null>(null);
+  /** The phone link while someone is taking their ID photos. */
+  protected readonly capture = signal<{ url: string } | null>(null);
+  private poll: ReturnType<typeof setInterval> | null = null;
+  protected readonly documentLabel = (type: string | null | undefined) => (type ? DOCUMENTS[type] ?? type : 'ID');
   /** The setup link as a QR code (with a 4-module quiet zone); null if it cannot be encoded. */
   protected readonly qr = (text: string): { size: number; path: string } | null => {
     try {
@@ -185,11 +235,13 @@ export class AccountPage {
 
   constructor() {
     void this.load();
+    inject(DestroyRef).onDestroy(() => this.stopPolling());
   }
 
   private async load(): Promise<void> {
     try {
       this.overview.set(await apiCall<Overview>(`/account/overview?tenant=${encodeURIComponent(this.tenant)}`));
+      this.identity.set(await apiCall<IdentityStatus>(`/account/identity?tenant=${encodeURIComponent(this.tenant)}`));
       this.state.set('ready');
     } catch (err) {
       if (err instanceof LoginError && err.code === 'not_signed_in') return this.state.set('signed-out');
@@ -266,6 +318,36 @@ export class AccountPage {
       await apiPost('/account/authenticator/delete', { tenant: this.tenant, device_id: device.id });
       await this.load();
     });
+  }
+
+  /** Shows the QR code for the phone, then watches until the photos arrive. */
+  protected async startIdentity(): Promise<void> {
+    await this.act(async () => {
+      const result = await apiPost<{ capture_url: string }>('/account/identity/start', { tenant: this.tenant });
+      this.capture.set({ url: result.capture_url });
+      this.stopPolling();
+      this.poll = setInterval(() => void this.checkIdentity(), 4000);
+    });
+  }
+
+  private async checkIdentity(): Promise<void> {
+    try {
+      const status = await apiCall<IdentityStatus>(`/account/identity?tenant=${encodeURIComponent(this.tenant)}`);
+      this.identity.set(status);
+      if (status.status === 'pending' || status.status === 'verified') this.stopCapture();
+    } catch {
+      // A missed poll is fine; the next one tries again.
+    }
+  }
+
+  protected stopCapture(): void {
+    this.capture.set(null);
+    this.stopPolling();
+  }
+
+  private stopPolling(): void {
+    if (this.poll) clearInterval(this.poll);
+    this.poll = null;
   }
 
   protected copy(text: string): void {
