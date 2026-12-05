@@ -20,6 +20,7 @@ export type LoginErrorCode =
   | 'device_key_required'
   | 'challenge_required'
   | 'signup_disabled'
+  | 'second_factor_required'
   | 'network'
   | 'unknown';
 
@@ -33,6 +34,7 @@ export class LoginError extends Error {
 const KNOWN: readonly LoginErrorCode[] = [
   'login_expired', 'invalid_credentials', 'too_many_attempts', 'passkey_failed', 'passkey_exists', 'invalid_code', 'weak_password',
   'not_signed_in', 'reauth_required', 'not_found', 'security_key_required', 'device_key_required', 'challenge_required', 'signup_disabled',
+  'second_factor_required',
 ];
 
 /** What happens after a successful sign-in: back to the app, or first an offer to add a passkey. */

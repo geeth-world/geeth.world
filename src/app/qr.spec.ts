@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
-import { dataCodewords, encodeQr, formatBits, reedSolomonDivisor, reedSolomonRemainder, versionBits, type QrCode } from './qr.ts';
-
-// Run with: npm run test:node (plain node:test; excluded from the Angular build as a .spec file)
+import { describe, expect, it } from 'vitest';
+import {
+  dataCodewords, encodeQr, formatBits, qrPath, reedSolomonDivisor, reedSolomonRemainder, versionBits, type QrCode,
+} from './qr';
 
 /** Format strings for level M, masks 0-7, from the QR specification's table. */
 const SPEC_FORMAT_M = [
@@ -28,7 +27,7 @@ function decode(qr: QrCode): string {
   let format = 0;
   positions.forEach(([x, y], i) => { if (get(x, y)) format |= 1 << i; });
   const mask = SPEC_FORMAT_M.findIndex((s) => parseInt(s, 2) === format);
-  assert.ok(mask >= 0, 'format bits are a valid level-M pattern');
+  expect(mask, 'format bits are a valid level-M pattern').toBeGreaterThanOrEqual(0);
 
   const masks = [
     (x: number, y: number) => (x + y) % 2 === 0, (_x: number, y: number) => y % 2 === 0, (x: number) => x % 3 === 0,
@@ -67,14 +66,14 @@ function decode(qr: QrCode): string {
   const divisor = reedSolomonDivisor(eccLen);
   const data: number[] = [];
   for (const block of blocks) {
-    assert.ok(reedSolomonRemainder(block, divisor).every((v) => v === 0), 'block error correction checks out');
+    expect(reedSolomonRemainder(block, divisor).every((v) => v === 0), 'block error correction checks out').toBe(true);
     data.push(...block.slice(0, block.length - eccLen));
   }
-  assert.equal(data.length, dataCodewords(qr.version));
+  expect(data.length).toBe(dataCodewords(qr.version));
 
   const stream = data.flatMap((b) => Array.from({ length: 8 }, (_, i) => (b >>> (7 - i)) & 1));
   const read = (n: number) => stream.splice(0, n).reduce((a, b) => (a << 1) | b, 0);
-  assert.equal(read(4), 0b0100, 'byte mode');
+  expect(read(4), 'byte mode').toBe(0b0100);
   const count = read(qr.version <= 9 ? 8 : 16);
   return new TextDecoder().decode(Uint8Array.from({ length: count }, () => read(8)));
 }
@@ -82,23 +81,23 @@ function decode(qr: QrCode): string {
 describe('QR code generator', () => {
   it('Reed-Solomon matches the standard "HELLO WORLD" 1-M example', () => {
     const data = [32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17];
-    assert.deepEqual(reedSolomonRemainder(data, reedSolomonDivisor(10)), [196, 35, 39, 119, 235, 215, 231, 226, 93, 23]);
+    expect(reedSolomonRemainder(data, reedSolomonDivisor(10))).toEqual([196, 35, 39, 119, 235, 215, 231, 226, 93, 23]);
   });
 
   it('format and version bits match the specification tables', () => {
-    SPEC_FORMAT_M.forEach((expected, mask) => assert.equal(formatBits(mask).toString(2).padStart(15, '0'), expected, `mask ${mask}`));
-    assert.equal(versionBits(7).toString(2).padStart(18, '0'), '000111110010010100');
-    assert.equal(versionBits(10).toString(2).padStart(18, '0'), '001010010011010011');
+    SPEC_FORMAT_M.forEach((expected, mask) => expect(formatBits(mask).toString(2).padStart(15, '0'), `mask ${mask}`).toBe(expected));
+    expect(versionBits(7).toString(2).padStart(18, '0')).toBe('000111110010010100');
+    expect(versionBits(10).toString(2).padStart(18, '0')).toBe('001010010011010011');
   });
 
   it('draws the fixed patterns where scanners look for them', () => {
     const qr = encodeQr('hello');
-    assert.equal(qr.size, 21);
+    expect(qr.size).toBe(21);
     const finderRow = qr.modules[0]!.slice(0, 7).map(Number).join('');
-    assert.equal(finderRow, '1111111');
-    assert.equal(qr.modules[2]!.slice(0, 7).map(Number).join(''), '1011101');
-    assert.equal(qr.modules[6]!.slice(8, 13).map(Number).join(''), '10101', 'timing pattern');
-    assert.equal(qr.modules[qr.size - 8]![8], true, 'dark module');
+    expect(finderRow).toBe('1111111');
+    expect(qr.modules[2]!.slice(0, 7).map(Number).join('')).toBe('1011101');
+    expect(qr.modules[6]!.slice(8, 13).map(Number).join(''), 'timing pattern').toBe('10101');
+    expect(qr.modules[qr.size - 8]![8], 'dark module').toBe(true);
   });
 
   for (const text of [
@@ -110,13 +109,30 @@ describe('QR code generator', () => {
   ]) {
     it(`round-trips ${text.length} characters`, () => {
       const qr = encodeQr(text);
-      assert.equal(decode(qr), text);
+      expect(decode(qr)).toBe(text);
     });
   }
 
   it('uses version 7+ (with version information) for longer text, and refuses what cannot fit', () => {
     const qr = encodeQr('z'.repeat(150));
-    assert.ok(qr.version >= 7);
-    assert.throws(() => encodeQr('z'.repeat(214)));
+    expect(qr.version).toBeGreaterThanOrEqual(7);
+    expect(() => encodeQr('z'.repeat(214))).toThrow();
+  });
+});
+
+describe('qrPath', () => {
+  it('draws one square per dark module, shifted by the quiet zone', () => {
+    const qr = encodeQr('hello');
+    const d = qrPath(qr);
+    const dark = qr.modules.flat().filter(Boolean).length;
+    expect(d.match(/M/g)).toHaveLength(dark);
+    // The top-left finder corner is dark, so the path starts there: (0, 0) plus a 4-module border.
+    expect(d.startsWith('M4 4h1v1h-1z')).toBe(true);
+    expect(qrPath(qr, 0).startsWith('M0 0h1v1h-1z')).toBe(true);
+  });
+
+  it('draws nothing for an all-light code', () => {
+    const blank: QrCode = { version: 1, size: 2, mask: 0, modules: [[false, false], [false, false]], isFunction: [[false, false], [false, false]] };
+    expect(qrPath(blank)).toBe('');
   });
 });

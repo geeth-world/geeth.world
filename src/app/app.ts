@@ -34,8 +34,14 @@ const MESSAGES: Record<LoginErrorCode, string> = {
   device_key_required: 'That passkey can sync to other devices. Use a security key, Windows Hello, or a passkey kept only on this device.',
   challenge_required: 'We could not confirm you are not a robot. Try again.',
   signup_disabled: 'New accounts cannot be created here. Ask the app owner for an account.',
+  second_factor_required: 'This app needs two steps. Sign in with your password, then the code we email you.',
   network: "Can't reach geeth.world. Check your connection and try again.",
   unknown: 'Something went wrong. Try again.',
+};
+
+/** Leaving the page goes through here, so specs can watch it instead of navigating jsdom. */
+export const browser = {
+  assign: (url: string) => window.location.assign(url),
 };
 
 @Component({
@@ -383,7 +389,7 @@ export class App {
     await this.run(async () => {
       const options = await this.api.passkeyOptions(this.tx!);
       const credential = await navigator.credentials.get({ publicKey: toRequestOptions(options) });
-      if (credential) this.proceed(await this.api.passkeyLogin(this.tx!, credentialToJSON(credential as PublicKeyCredential)));
+      if (credential) await this.proceed(await this.api.passkeyLogin(this.tx!, credentialToJSON(credential as PublicKeyCredential)));
     });
   }
 
@@ -522,7 +528,7 @@ export class App {
 
   // ------------------------------------------------------------------ enrollment
 
-  private proceed(outcome: LoginOutcome): void {
+  private async proceed(outcome: LoginOutcome): Promise<void> {
     if ('redirectTo' in outcome) return this.leave(outcome.redirectTo);
     if ('mfa' in outcome) {
       this.mfaMethods.set(outcome.mfa);
@@ -540,8 +546,9 @@ export class App {
     this.error.set(null);
     // A security-key-only app: no way around adding the key (the sign-in already had two factors).
     if (outcome.deviceKeyRequired) return this.view.set('enroll-key');
-    // Without passkey support there is nothing to offer: go straight back to the app.
-    if (!this.passkeys) return void this.skipEnrollment();
+    // Without passkey support there is nothing to offer: go straight back to the app, as part of
+    // the current action (skipEnrollment() would find the page busy with it and do nothing).
+    if (!this.passkeys) return this.leave(await this.api.continueToApp(outcome.enrollToken));
     this.error.set(null);
     this.view.set('enroll');
   }
@@ -621,10 +628,12 @@ export class App {
 
   private leave(url: string): void {
     this.view.set('redirecting');
-    window.location.assign(url);
+    browser.assign(url);
   }
 
   private fail(err: unknown): void {
+    // After a reset or sign-up code, the second step must start from the password: back to the form.
+    if (err instanceof LoginError && err.code === 'second_factor_required') this.view.set('form');
     if (err instanceof LoginError) this.error.set(err.code === 'weak_password' && err.description ? err.description : MESSAGES[err.code]);
     else this.error.set(MESSAGES.unknown);
   }

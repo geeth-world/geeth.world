@@ -53,7 +53,11 @@ async function shrink(file: File): Promise<string> {
 
       @switch (view()) {
         @case ('loading') {
-          <p class="muted" role="status">Loading…</p>
+          @if (error(); as message) {
+            <p class="error" role="alert">{{ message }}</p>
+          } @else {
+            <p class="muted" role="status">Loading…</p>
+          }
         }
         @case ('expired') {
           <h1>This link has expired</h1>

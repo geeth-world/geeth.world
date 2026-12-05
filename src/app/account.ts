@@ -202,6 +202,11 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
         }
 
         <p class="hint">Don't recognize a device or passkey? Remove it and reset your password.</p>
+      } @else {
+        <h1>Your account</h1>
+        @if (error(); as message) {
+          <p class="error" role="alert">{{ message }}</p>
+        }
       }
     </main>
   `,
