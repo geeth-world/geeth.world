@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dataCodewords, encodeQr, formatBits, qrPath, reedSolomonDivisor, reedSolomonRemainder, versionBits, type QrCode,
+  dataCodewords, encodeQr, formatBits, groupedKey, qrPath, reedSolomonDivisor, reedSolomonRemainder, versionBits, type QrCode,
 } from './qr';
 
 /** Format strings for level M, masks 0-7, from the QR specification's table. */
@@ -134,5 +134,13 @@ describe('qrPath', () => {
   it('draws nothing for an all-light code', () => {
     const blank: QrCode = { version: 1, size: 2, mask: 0, modules: [[false, false], [false, false]], isFunction: [[false, false], [false, false]] };
     expect(qrPath(blank)).toBe('');
+  });
+});
+
+describe('groupedKey', () => {
+  it('splits a setup key into groups of four for typing', () => {
+    expect(groupedKey('JBSWY3DPEHPK3PXP')).toBe('JBSW Y3DP EHPK 3PXP');
+    expect(groupedKey('ABCDEF')).toBe('ABCD EF');
+    expect(groupedKey('')).toBe('');
   });
 });

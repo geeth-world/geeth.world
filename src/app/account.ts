@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { apiCall, apiPost, LoginError } from './login-api';
-import { encodeQr, qrPath } from './qr';
+import { groupedKey } from './qr';
 import { Frame } from './ui/frame';
 import { Icon } from './ui/icon';
+import { QrCode } from './ui/qr-code';
+import { MyApps } from './my-apps';
 
 interface AccountSession {
   id: string;
@@ -52,7 +54,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Frame, Icon],
+  imports: [Frame, Icon, MyApps, QrCode],
   template: `
     <app-frame layout="page">
       @if (state() === 'loading') {
@@ -75,6 +77,12 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
         @if (error(); as message) {
           <p class="error banner" role="alert">{{ message }}</p>
         }
+        @if (welcome) {
+          <p class="notice ok" role="status"><app-icon name="check" [size]="18" /><span><strong>Your account is ready.</strong>
+            @if (!data.mfa.totp && !data.authenticators.length) { Protect it with two-step verification below: an authenticator app or a paired phone. }</span></p>
+        }
+
+        <app-my-apps [tenant]="tenant" />
 
         <section class="panel">
           <header class="panel-head">
@@ -133,12 +141,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
             </div>
           } @else if (totpSetup(); as setup) {
             <div class="setup">
-              @if (qr(setup.otpauth_uri); as code) {
-                <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="QR code for your authenticator app">
-                  <rect [attr.width]="code.size" [attr.height]="code.size" fill="#fff" />
-                  <path [attr.d]="code.path" fill="#000" />
-                </svg>
-              }
+              <app-qr [text]="setup.otpauth_uri" label="QR code for your authenticator app" />
               <div>
                 <ol class="steps">
                   <li>Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) and scan this code.</li>
@@ -176,12 +179,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
           </header>
           @if (pairing(); as pair) {
             <div class="setup">
-              @if (qr(pair.link); as code) {
-                <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="Pairing QR code">
-                  <rect [attr.width]="code.size" [attr.height]="code.size" fill="#fff" />
-                  <path [attr.d]="code.path" fill="#000" />
-                </svg>
-              }
+              <app-qr [text]="pair.link" label="Pairing QR code" />
               <div>
                 <p>Open the geeth.world authenticator app on your phone, choose “Pair”, and scan this code. It works once, for 10 minutes.</p>
                 <p class="hint">Can't scan? Copy the pairing link into the app: <button type="button" class="link inline-link" (click)="copy(pair.link)">copy link</button></p>
@@ -229,12 +227,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
               }
               @if (capture(); as cap) {
                 <div class="setup">
-                  @if (qr(cap.url); as code) {
-                    <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="QR code to continue on your phone">
-                      <rect [attr.width]="code.size" [attr.height]="code.size" fill="#fff" />
-                      <path [attr.d]="code.path" fill="#000" />
-                    </svg>
-                  }
+                  <app-qr [text]="cap.url" label="QR code to continue on your phone" />
                   <div>
                     <p>Scan this code with your phone's camera and follow the steps: a photo of your ID, then a selfie. The link works once, for 30 minutes.</p>
                     <p class="hint">Already on a phone? <a [href]="cap.url">Continue on this device</a> · <button type="button" class="link inline-link" (click)="copy(cap.url)">copy link</button></p>
@@ -267,7 +260,9 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
   `,
 })
 export class AccountPage {
-  private readonly tenant = new URLSearchParams(window.location.search).get('tenant') ?? '';
+  protected readonly tenant = new URLSearchParams(window.location.search).get('tenant') ?? '';
+  /** Just activated from an invitation (?welcome=1): a word of welcome and a nudge towards two-step verification. */
+  protected readonly welcome = new URLSearchParams(window.location.search).get('welcome') === '1';
   protected readonly state = signal<'loading' | 'ready' | 'signed-out'>('loading');
   protected readonly overview = signal<Overview | null>(null);
   protected readonly busy = signal(false);
@@ -287,17 +282,7 @@ export class AccountPage {
   protected readonly capture = signal<{ url: string } | null>(null);
   private poll: ReturnType<typeof setInterval> | null = null;
   protected readonly documentLabel = (type: string | null | undefined) => (type ? DOCUMENTS[type] ?? type : 'ID');
-  /** The setup link as a QR code (with a 4-module quiet zone); null if it cannot be encoded. */
-  protected readonly qr = (text: string): { size: number; path: string } | null => {
-    try {
-      const code = encodeQr(text);
-      return { size: code.size + 8, path: qrPath(code) };
-    } catch {
-      return null;
-    }
-  };
-  /** 'JBSW Y3DP EHPK 3PXP': easier to type into a phone. */
-  protected readonly grouped = (secret: string) => secret.match(/.{1,4}/g)?.join(' ') ?? secret;
+  protected readonly grouped = groupedKey;
 
   constructor() {
     void this.load();

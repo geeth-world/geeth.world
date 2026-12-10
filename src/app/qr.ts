@@ -311,3 +311,6 @@ export function qrPath(qr: QrCode, border = 4): string {
   }));
   return d;
 }
+
+/** A setup key in groups of four ('JBSW Y3DP EHPK 3PXP'): easier to type into a phone. */
+export const groupedKey = (secret: string) => secret.match(/.{1,4}/g)?.join(' ') ?? secret;

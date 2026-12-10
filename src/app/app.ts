@@ -1,7 +1,13 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Frame } from './ui/frame';
-import { Icon } from './ui/icon';
-import { LoginApi, LoginError, type LoginErrorCode, type LoginOutcome, type MfaMethod } from './login-api';
+import { BrandLogo, type Brand } from './ui/brand-logo';
+import { Icon, type IconName } from './ui/icon';
+import { QrCode } from './ui/qr-code';
+import {
+  federatedStartUrl, LoginApi, LoginError, type FederatedProvider, type LoginErrorCode, type LoginOutcome, type MfaMethod, type MfaSetup,
+  type SetupKind,
+} from './login-api';
+import { groupedKey } from './qr';
 import {
   autofillSupported, credentialToJSON, passkeysSupported, toCreationOptions, toRequestOptions, wasCancelled,
 } from './webauthn';
@@ -16,8 +22,12 @@ type View =
   | 'enroll'
   | 'enroll-code'
   | 'enroll-key'
+  | 'setup'
+  | 'setup-totp'
+  | 'setup-codes'
   | 'mfa'
   | 'redirecting'
+  | 'federating'
   | 'no-transaction'
   | 'expired';
 
@@ -37,9 +47,28 @@ const MESSAGES: Record<LoginErrorCode, string> = {
   challenge_required: 'We could not confirm you are not a robot. Try again.',
   signup_disabled: 'New accounts cannot be created here. Ask the app owner for an account.',
   second_factor_required: 'This app needs two steps. Sign in with your password, then the code we email you.',
+  mfa_setup_required: 'Set up an authenticator app or a passkey to continue.',
+  setup_expired: 'Setup timed out. Start again.',
   network: "Can't reach geeth.world. Check your connection and try again.",
   unknown: 'Something went wrong. Try again.',
 };
+
+/** Why a sign-in at an identity provider did not finish (?federated_error= from the auth server). */
+export const FEDERATED_MESSAGES: Record<string, string> = {
+  cancelled: 'Sign-in was cancelled. Choose how you want to sign in.',
+  provider_error: "We couldn't sign you in with that provider. Try again, or sign in another way.",
+  email_not_verified: "Your account at that provider has no verified email address, so it can't be used here. Verify it there, or sign in another way.",
+  domain_not_allowed: "That provider can't sign you in with this email address. Use your organization's sign-in, or another way.",
+  no_account: "There's no account for that email address yet. Ask the app's administrator for access, or sign in another way.",
+  account_unavailable: "This account can't sign in. Contact the app's administrator.",
+};
+
+/** A wrong first code from a new authenticator app is almost always the phone's clock. */
+const WRONG_APP_CODE = 'That code is wrong. Check the time on your phone and try again.';
+
+const domainOf = (email: string) => email.slice(email.lastIndexOf('@') + 1).toLowerCase();
+
+const PROVIDER_ICONS: Record<FederatedProvider['type'], IconName> = { google: 'google', microsoft: 'microsoft', oidc: 'sso' };
 
 /** Leaving the page goes through here, so specs can watch it instead of navigating jsdom. */
 export const browser = {
@@ -49,7 +78,7 @@ export const browser = {
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Frame, Icon],
+  imports: [BrandLogo, Frame, Icon, QrCode],
   template: `
     <app-frame>
 
@@ -60,7 +89,14 @@ export const browser = {
         @case ('no-transaction') {
           <span class="state-icon"><app-icon name="arrow" [size]="24" /></span>
           <h1>Nothing to sign in to</h1>
+          @if (error(); as message) { <p class="error" role="alert">{{ message }}</p> }
           <p class="muted">Open the app you want to use and choose “Sign in”.</p>
+        }
+        @case ('federating') {
+          <div class="state">
+            <span class="spinner" aria-hidden="true"></span>
+            <p class="muted" role="status">{{ federatingTo() ? 'Taking you to ' + federatingTo() + '…' : 'Finishing sign-in…' }}</p>
+          </div>
         }
         @case ('expired') {
           <span class="state-icon warn"><app-icon name="clock" [size]="24" /></span>
@@ -78,28 +114,43 @@ export const browser = {
           <h1>Sign in</h1>
           <p class="muted">to continue to <strong>{{ clientName() }}</strong></p>
 
-          @if (passkeys) {
-            <button type="button" class="secondary with-icon" (click)="passkeyLogin()" [disabled]="busy()"><app-icon name="passkey" />Sign in with a passkey</button>
-            <p class="divider"><span>or use your password</span></p>
+          @if (passkeys || providers().length) {
+            <div class="sign-in-options">
+              @if (passkeys) {
+                <button type="button" class="secondary with-icon" (click)="passkeyLogin()" [disabled]="busy()"><app-icon name="passkey" />Sign in with a passkey</button>
+              }
+              @for (p of providers(); track p.id) {
+                <button type="button" class="secondary with-icon" (click)="federate(p)" [disabled]="busy()">@if (brandOf(p); as b) {<app-brand-logo [brand]="b" />} @else {<app-icon [name]="providerIcon(p)" />}Continue with {{ p.name }}</button>
+              }
+            </div>
+            <p class="divider"><span>{{ providers().length ? 'or use your email' : 'or use your password' }}</span></p>
           }
 
           <form (submit)="passwordLogin($event, email, password)" novalidate>
             <label for="email">Email</label>
             <input #email id="email" type="email" name="username" autocomplete="username webauthn"
-                   required maxlength="254" autofocus [disabled]="busy()" [value]="rememberedEmail()" />
+                   required maxlength="254" autofocus [disabled]="busy()" [value]="rememberedEmail()" (input)="emailChanged(email.value)" />
 
-            <div class="label-row">
+            @if (realm(); as r) {
+              <p class="hint realm" role="status">Your organization signs you in with {{ r.name }}.</p>
+            }
+            <div class="label-row" [hidden]="!!realm()">
               <label for="password">Password</label>
               <button type="button" class="link" (click)="startReset(email.value)" [disabled]="busy()">Forgot password?</button>
             </div>
             <input #password id="password" type="password" name="password" autocomplete="current-password"
-                   required maxlength="1024" [disabled]="busy()" />
+                   required maxlength="1024" [disabled]="busy()" [hidden]="!!realm()" />
 
             @if (error(); as message) {
               <p class="error" role="alert">{{ message }}</p>
             }
 
-            <button type="submit" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
+            @if (realm(); as r) {
+              <button type="submit" class="with-icon" [disabled]="busy()">@if (brandOf(r); as b) {<app-brand-logo [brand]="b" [size]="16" [chip]="true" />} @else {<app-icon [name]="providerIcon(r)" />}Continue with {{ r.name }}</button>
+              <button type="button" class="link" (click)="dismissRealm()" [disabled]="busy()">Use a password instead</button>
+            } @else {
+              <button type="submit" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
+            }
             @if (checkingRobot()) { <p class="hint" role="status">Checking you're not a robot. This takes a moment…</p> }
             @if (signupEnabled()) {
               <p class="switch"><button type="button" class="link" (click)="startSignup(email.value)" [disabled]="busy()">New here? Create an account</button></p>
@@ -191,8 +242,13 @@ export const browser = {
         }
 
         @case ('mfa') {
-          <span class="state-icon"><app-icon name="shield" [size]="24" /></span>
-          <h1>Two-step verification</h1>
+          @if (mfaSetup()) {
+            <span class="state-icon warn"><app-icon name="shield" [size]="24" /></span>
+            <h1>Set up two-step verification</h1>
+          } @else {
+            <span class="state-icon"><app-icon name="shield" [size]="24" /></span>
+            <h1>Two-step verification</h1>
+          }
           @if (mfaMethod() === 'push') {
             @switch (pushState()) {
               @case ('waiting') {
@@ -229,6 +285,12 @@ export const browser = {
             @case ('email') {
               @if (mfaSentTo()) {
                 <p class="muted">We emailed a 6-digit code to <strong>{{ mfaSentTo() }}</strong>.</p>
+              } @else if (mfaSetup(); as kind) {
+                <p class="muted">
+                  <strong>{{ clientName() }}</strong> needs two-step verification, and you haven't set it up yet.
+                  We'll confirm it's you with a code sent to <strong>{{ mfaEmailHint() }}</strong>,
+                  then you'll {{ kind === 'security_key' ? 'add your security key' : 'set it up' }}.
+                </p>
               } @else {
                 <p class="muted">{{ clientName() }} needs a second step. We'll email you a 6-digit code.</p>
               }
@@ -240,7 +302,7 @@ export const browser = {
             @if (error(); as message) {
               <p class="error" role="alert">{{ message }}</p>
             }
-            <button type="button" (click)="sendMfaEmail()" [disabled]="busy()">{{ busy() ? 'Sending…' : 'Email me a code' }}</button>
+            <button type="button" (click)="sendMfaEmail()" [disabled]="busy()">{{ busy() ? 'Sending…' : mfaSetup() ? 'Send code' : 'Email me a code' }}</button>
           } @else {
             <form (submit)="submitMfa($event, mfaCode)" novalidate>
               <label for="mfa-code">{{ mfaMethod() === 'recovery' ? 'Recovery code' : 'Code' }}</label>
@@ -277,7 +339,75 @@ export const browser = {
             <button type="button" (click)="startEnrollment()" [disabled]="busy()">
               {{ busy() ? 'Sending a code…' : 'Add a passkey' }}
             </button>
-            <button type="button" class="secondary" (click)="skipEnrollment()" [disabled]="busy()">Not now</button>
+            <button type="button" class="secondary" (click)="continueToApp()" [disabled]="busy()">Not now</button>
+          </div>
+        }
+
+        @case ('setup') {
+          <span class="state-icon warn"><app-icon name="shield" [size]="24" /></span>
+          @if (setupMode() === 'required') {
+            <h1>Set up two-step verification</h1>
+            <p class="muted">
+              <strong>{{ clientName() }}</strong> needs it before you continue. From now on, you'll confirm it's you with
+              an authenticator app or a passkey.
+            </p>
+          } @else {
+            <h1>Protect your account</h1>
+            <p class="notice warn"><app-icon name="alert" [size]="18" /><span><strong>Two-step verification is not set up.</strong>
+              Anyone who learns your password can sign in as you.</span></p>
+            <p class="muted">Set up an authenticator app or a passkey now. It takes about a minute.</p>
+          }
+          @if (error(); as message) {
+            <p class="error" role="alert">{{ message }}</p>
+          }
+          <div class="actions">
+            <button type="button" (click)="startTotpSetup()" [disabled]="busy()"><app-icon name="phone" />Set up an authenticator app</button>
+            @if (passkeys) {
+              <button type="button" class="secondary" (click)="startPasskeySetup()" [disabled]="busy()"><app-icon name="passkey" />Add a passkey</button>
+            }
+            @if (setupMode() === 'offered') {
+              <button type="button" class="link" (click)="continueToApp(true)" [disabled]="busy()">Later</button>
+            }
+          </div>
+          @if (setupMode() === 'offered') {
+            <p class="hint center">We'll remind you on this device in 7 days.</p>
+          }
+        }
+
+        @case ('setup-totp') {
+          @if (totpSetup(); as setup) {
+            <span class="state-icon"><app-icon name="phone" [size]="24" /></span>
+            <h1>Set up your authenticator app</h1>
+            <p class="muted">Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) and scan this code.</p>
+            <div class="qr-box"><app-qr [text]="setup.otpauthUri" label="QR code for your authenticator app" /></div>
+            <p class="hint">Can't scan? Choose “enter a setup key” in the app and type this key, or <a [href]="setup.otpauthUri">open it in the app</a> on this device.</p>
+            <p class="key-line"><code class="key">{{ grouped(setup.secret) }}</code></p>
+            <form (submit)="confirmTotpSetup($event, setupCode)" novalidate>
+              <label for="setup-code">The 6-digit code the app shows</label>
+              <input #setupCode id="setup-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"
+                     required autofocus [disabled]="busy()" />
+              @if (error(); as message) {
+                <p class="error" role="alert">{{ message }}</p>
+              }
+              <div class="actions">
+                <button type="submit" [disabled]="busy()">{{ busy() ? 'Checking…' : 'Turn on' }}</button>
+                <button type="button" class="secondary" (click)="backToSetup()" [disabled]="busy()">Back</button>
+              </div>
+            </form>
+          }
+        }
+
+        @case ('setup-codes') {
+          <span class="state-icon ok"><app-icon name="check" [size]="24" /></span>
+          <h1>Two-step verification is on</h1>
+          <p class="muted">Save these recovery codes somewhere safe, like a password manager. Each one signs you in once if you lose your phone.</p>
+          <pre class="codes">{{ recoveryCodes().join('\n') }}</pre>
+          @if (error(); as message) {
+            <p class="error" role="alert">{{ message }}</p>
+          }
+          <div class="actions">
+            <button type="button" (click)="continueToApp()" [disabled]="busy()">I've saved them. Continue to {{ clientName() }}</button>
+            <button type="button" class="secondary" (click)="copyCodes()" [disabled]="busy()">{{ copied() ? 'Copied' : 'Copy codes' }}</button>
           </div>
         }
 
@@ -315,7 +445,11 @@ export const browser = {
             }
             <div class="actions">
               <button type="submit" [disabled]="busy()">{{ busy() ? 'Waiting for your device…' : 'Confirm and add passkey' }}</button>
-              <button type="button" class="secondary" (click)="skipEnrollment()" [disabled]="busy()">Not now</button>
+              @if (setupMode()) {
+                <button type="button" class="secondary" (click)="backToSetup()" [disabled]="busy()">Back</button>
+              } @else {
+                <button type="button" class="secondary" (click)="continueToApp()" [disabled]="busy()">Not now</button>
+              }
             </div>
           </form>
         }
@@ -326,7 +460,8 @@ export const browser = {
 export class App {
   private readonly api = inject(LoginApi);
   protected readonly checkingRobot = this.api.checkingRobot;
-  private readonly tx = new URLSearchParams(window.location.search).get('tx');
+  private readonly params = new URLSearchParams(window.location.search);
+  private readonly tx = this.params.get('tx');
   private enrollToken: string | null = null;
   /** True once the email code is accepted, so a cancelled device prompt can be retried without a new code. */
   private confirmed = false;
@@ -348,23 +483,55 @@ export class App {
   protected readonly mfaMethods = signal<MfaMethod[]>([]);
   protected readonly mfaMethod = signal<MfaMethod>('totp');
   protected readonly mfaSentTo = signal('');
+  /** Nothing is set up: the emailed code comes first, then this (explained before the email is sent). */
+  protected readonly mfaSetup = signal<SetupKind | null>(null);
+  protected readonly mfaEmailHint = signal('');
+  /** Two-step set-up after signing in: offered (with "Later") or required by the app. */
+  protected readonly setupMode = signal<MfaSetup | null>(null);
+  protected readonly totpSetup = signal<{ secret: string; otpauthUri: string } | null>(null);
+  protected readonly recoveryCodes = signal<string[]>([]);
+  protected readonly copied = signal(false);
+  protected readonly grouped = groupedKey;
   protected readonly pushNumber = signal(0);
   protected readonly pushState = signal<'idle' | 'waiting' | 'denied' | 'expired'>('idle');
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The tenant's identity providers, shown as “Continue with …”. */
+  protected readonly providers = signal<FederatedProvider[]>([]);
+  /** The provider the typed email's domain signs in with (home-realm discovery). */
+  protected readonly realm = signal<FederatedProvider | null>(null);
+  protected readonly federatingTo = signal('');
+  /** The email the realm was found for, and domains whose provider the person chose not to use this time. */
+  private realmEmail = '';
+  private readonly passwordDomains = new Set<string>();
+  private realmTimer: ReturnType<typeof setTimeout> | null = null;
+  private realmAsked = 0;
 
   constructor() {
     void this.load();
   }
 
   private async load(): Promise<void> {
-    if (!this.tx) return this.view.set('no-transaction');
+    const federated = this.params.get('federated') === '1';
+    const federatedError = this.params.get('federated_error');
+    // Back from an identity provider: take the markers out of the address bar, so a reload starts clean.
+    if (federated || federatedError) {
+      history.replaceState(history.state, '', this.tx ? `${location.pathname}?tx=${encodeURIComponent(this.tx)}` : location.pathname);
+    }
+    if (federatedError === 'login_expired') return this.view.set('expired');
+    if (!this.tx) {
+      if (federatedError) this.error.set(FEDERATED_MESSAGES[federatedError] ?? MESSAGES.unknown);
+      return this.view.set('no-transaction');
+    }
     try {
       const info = await this.api.transaction(this.tx);
       this.clientName.set(info.clientName);
       this.signupEnabled.set(info.signupEnabled);
+      this.providers.set(info.providers);
+      if (federated) return await this.finishFederated();
       // The app asked for the sign-up page ("Create account" in the app, prompt=create).
       if (info.signup) return this.view.set('signup');
       this.view.set('form');
+      if (federatedError) this.error.set(FEDERATED_MESSAGES[federatedError] ?? MESSAGES.unknown);
       void this.startAutofill();
     } catch (err) {
       if (this.isExpired(err)) return;
@@ -418,6 +585,13 @@ export class App {
   protected async passwordLogin(event: Event, email: HTMLInputElement, password: HTMLInputElement): Promise<void> {
     event.preventDefault();
     if (!this.tx) return;
+    const realm = this.realm();
+    if (realm && email.value.trim()) return this.federate(realm, email.value.trim());
+    if (email.value.trim() && !password.value && this.providers().length) {
+      // Typed quickly and pressed Enter: the email's domain may have its own sign-in.
+      const found = await this.lookUpRealm(email.value.trim());
+      if (found) return this.federate(found, email.value.trim());
+    }
     if (!email.value.trim() || !password.value) return this.error.set('Enter your email and password.');
     this.stopAutofill();
     this.rememberedEmail.set(email.value.trim());
@@ -426,6 +600,68 @@ export class App {
       password.value = '';
       password.focus();
     }
+  }
+
+  // ------------------------------------------------------------------ identity providers
+
+  protected providerIcon(p: FederatedProvider): IconName {
+    return PROVIDER_ICONS[p.type];
+  }
+
+  /** Google and Microsoft get their own full-colour marks; other providers a plain icon. */
+  protected brandOf(p: FederatedProvider): Brand | null {
+    return p.type === 'oidc' ? null : p.type;
+  }
+
+  /** Off to the provider, through the auth server; it comes back here with ?federated=1 or an error. */
+  protected federate(p: FederatedProvider, loginHint?: string): void {
+    if (!this.tx || this.busy()) return;
+    this.stopAutofill();
+    if (this.realmTimer) clearTimeout(this.realmTimer);
+    this.federatingTo.set(p.name);
+    this.view.set('federating');
+    // The realm's own button carries the email that found it, too.
+    const hint = loginHint ?? (this.realm()?.id === p.id ? this.realmEmail : undefined);
+    browser.assign(federatedStartUrl(this.tx, p.id, hint || undefined));
+  }
+
+  /** Back from the provider: finish the first step here, so a second step or the app comes next. */
+  private async finishFederated(): Promise<void> {
+    this.federatingTo.set('');
+    this.view.set('federating');
+    const ok = await this.run(async () => this.proceed(await this.api.completeFederated(this.tx!)));
+    if (!ok && this.view() === 'federating') this.view.set('form');
+  }
+
+  /** Home-realm discovery as the email is typed: waits for a pause, and only asks about complete addresses. */
+  protected emailChanged(value: string): void {
+    if (this.realmTimer) clearTimeout(this.realmTimer);
+    const email = value.trim();
+    if (this.realm() && domainOf(email) !== domainOf(this.realmEmail)) this.realm.set(null);
+    if (!this.providers().length || !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return;
+    this.realmTimer = setTimeout(() => void this.lookUpRealm(email), 400);
+  }
+
+  private async lookUpRealm(email: string): Promise<FederatedProvider | null> {
+    if (!this.tx || this.passwordDomains.has(domainOf(email))) return null;
+    const asked = ++this.realmAsked;
+    try {
+      const provider = await this.api.discoverRealm(this.tx, email);
+      if (asked !== this.realmAsked) return null;
+      this.realmEmail = email;
+      this.realm.set(provider);
+      return provider;
+    } catch (err) {
+      // Discovery is a convenience: the password form keeps working without it.
+      this.isExpired(err);
+      return null;
+    }
+  }
+
+  protected dismissRealm(): void {
+    if (this.realmEmail) this.passwordDomains.add(domainOf(this.realmEmail));
+    this.realm.set(null);
+    this.error.set(null);
   }
 
   // ------------------------------------------------------------------ reset
@@ -550,6 +786,8 @@ export class App {
       this.mfaMethods.set(outcome.mfa);
       this.mfaMethod.set(outcome.mfa[0] ?? 'email');
       this.mfaSentTo.set('');
+      this.mfaSetup.set(outcome.setupRequired ?? null);
+      this.mfaEmailHint.set(outcome.emailHint ?? '');
       this.pushState.set('idle');
       this.error.set(null);
       this.view.set('mfa');
@@ -562,10 +800,12 @@ export class App {
     this.error.set(null);
     // A security-key-only app: no way around adding the key (the sign-in already had two factors).
     if (outcome.deviceKeyRequired) return this.view.set('enroll-key');
+    // Two-step set-up: an authenticator app works in any browser, so this is shown even without passkeys.
+    this.setupMode.set(outcome.setup ?? null);
+    if (outcome.setup) return this.view.set('setup');
     // Without passkey support there is nothing to offer: go straight back to the app, as part of
-    // the current action (skipEnrollment() would find the page busy with it and do nothing).
+    // the current action (continueToApp() would find the page busy with it and do nothing).
     if (!this.passkeys) return this.leave(await this.api.continueToApp(outcome.enrollToken));
-    this.error.set(null);
     this.view.set('enroll');
   }
 
@@ -584,29 +824,82 @@ export class App {
         await this.api.verifyConfirmCode(this.enrollToken!, code.value.trim());
         this.confirmed = true;
       }
-      const options = await this.api.registerOptions(this.enrollToken!);
-      const credential = await navigator.credentials.create({ publicKey: toCreationOptions(options) });
-      if (!credential) return;
-      await this.api.register(this.enrollToken!, credentialToJSON(credential as PublicKeyCredential));
-      this.leave(await this.api.continueToApp(this.enrollToken!));
-    }, 'Passkey not added. Try again or choose “Not now”.');
+      await this.registerAndLeave();
+    }, this.setupMode() ? 'Passkey not added. Try again or go back.' : 'Passkey not added. Try again or choose “Not now”.');
   }
 
   /** The required first security key: two factors are done, so no email confirmation is needed. */
   protected async addSecurityKey(): Promise<void> {
     if (!this.enrollToken) return;
-    await this.run(async () => {
-      const options = await this.api.registerOptions(this.enrollToken!);
-      const credential = await navigator.credentials.create({ publicKey: toCreationOptions(options) });
-      if (!credential) return;
-      await this.api.register(this.enrollToken!, credentialToJSON(credential as PublicKeyCredential));
-      this.leave(await this.api.continueToApp(this.enrollToken!));
-    }, 'Security key not added. Try again.');
+    await this.run(() => this.registerAndLeave(), 'Security key not added. Try again.');
   }
 
-  protected async skipEnrollment(): Promise<void> {
+  /** Asks the device for a new passkey, saves it and goes back to the app (stays put if the device returns none). */
+  private async registerAndLeave(): Promise<void> {
+    const options = await this.api.registerOptions(this.enrollToken!);
+    const credential = await navigator.credentials.create({ publicKey: toCreationOptions(options) });
+    if (!credential) return;
+    await this.api.register(this.enrollToken!, credentialToJSON(credential as PublicKeyCredential));
+    this.leave(await this.api.continueToApp(this.enrollToken!));
+  }
+
+  /** Back to the app: "Not now", "Later" (`later`, remembered by the server), or after the recovery codes. */
+  protected async continueToApp(later = false): Promise<void> {
     if (!this.enrollToken) return;
-    await this.run(async () => this.leave(await this.api.continueToApp(this.enrollToken!)));
+    await this.run(async () => this.leave(await this.api.continueToApp(this.enrollToken!, { later })));
+  }
+
+  // ------------------------------------------------------------------ two-step set-up
+
+  protected async startTotpSetup(): Promise<void> {
+    if (!this.enrollToken) return;
+    if (await this.run(async () => this.totpSetup.set(await this.api.setupTotp(this.enrollToken!)))) this.view.set('setup-totp');
+  }
+
+  protected async confirmTotpSetup(event: Event, code: HTMLInputElement): Promise<void> {
+    event.preventDefault();
+    if (!this.enrollToken) return;
+    const value = code.value.trim();
+    if (!/^\d{6}$/.test(value)) return this.error.set('Enter the 6-digit code from the app.');
+    let wrong = false;
+    const ok = await this.run(async () => {
+      try {
+        this.recoveryCodes.set(await this.api.confirmTotpSetup(this.enrollToken!, value));
+      } catch (err) {
+        if (!(err instanceof LoginError && err.code === 'invalid_code')) throw err;
+        wrong = true;
+      }
+    });
+    if (wrong) {
+      this.error.set(WRONG_APP_CODE);
+      code.value = '';
+      code.focus();
+    } else if (ok) {
+      this.copied.set(false);
+      this.view.set('setup-codes');
+    } else if (this.error() === MESSAGES.setup_expired) {
+      this.view.set('setup');
+    }
+  }
+
+  /**
+   * An app that requires set-up: the emailed code already proved the inbox, so the passkey is
+   * added straight away. Offered set-up confirms an emailed code first, so the passkey counts as two factors.
+   */
+  protected async startPasskeySetup(): Promise<void> {
+    if (this.setupMode() !== 'required') return this.startEnrollment();
+    if (!this.enrollToken) return;
+    await this.run(() => this.registerAndLeave(), 'Passkey not added. Try again, or set up an authenticator app.');
+  }
+
+  protected backToSetup(): void {
+    this.error.set(null);
+    this.view.set('setup');
+  }
+
+  protected copyCodes(): void {
+    void navigator.clipboard?.writeText(this.recoveryCodes().join('\n'));
+    this.copied.set(true);
   }
 
   // ------------------------------------------------------------------ helpers

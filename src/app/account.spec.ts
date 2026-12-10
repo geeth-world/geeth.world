@@ -25,7 +25,9 @@ const CODES = ['aaaa-1111', 'bbbb-2222', 'cccc-3333'];
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 async function render(routes: Parameters<typeof fakeApi>[0] = {}, search = '?tenant=acme') {
-  const api = fakeApi({ 'GET /account/overview': ok(overview()), 'GET /account/identity': ok({ status: 'none' }), ...routes });
+  const api = fakeApi({
+    'GET /account/overview': ok(overview()), 'GET /account/identity': ok({ status: 'none' }), 'GET /account/apps': ok({ apps: [] }), ...routes,
+  });
   history.replaceState(null, '', `/account${search}`);
   const fixture = TestBed.createComponent(AccountPage);
   await fixture.whenStable();
@@ -85,6 +87,7 @@ describe('AccountPage', () => {
       expect(api.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
         'GET /account/overview?tenant=art%20studio',
         'GET /account/identity?tenant=art%20studio',
+        'GET /account/apps?tenant=art%20studio',
       ]);
       expect(api.requests[0]!.init.credentials).toBe('include');
     });
@@ -193,7 +196,44 @@ describe('AccountPage', () => {
       stubConfirm(false);
       const { el, api, click } = await render();
       await click('Sign out', items(el)[1]!);
-      expect(api.requests).toHaveLength(2);
+      expect(api.requests).toHaveLength(3);
+    });
+  });
+
+  describe('my apps', () => {
+    it('shows the apps this person can open, above where they are signed in', async () => {
+      const { el } = await render({
+        'GET /account/apps': ok({ apps: [{ id: 'books', name: 'Books', launch_url: 'https://books.example.com/auth/login' }] }),
+      });
+      await vi.waitFor(() => expect(el.querySelector('a.app-tile')).not.toBeNull());
+      const headings = [...el.querySelectorAll('h2')].map((h) => h.textContent);
+      expect(headings.slice(0, 2)).toEqual(['My apps', "Where you're signed in"]);
+      expect(el.querySelector('a.app-tile')!.getAttribute('href')).toBe('https://books.example.com/auth/login');
+    });
+
+    it('keeps the rest of the page working when the apps cannot be loaded', async () => {
+      const { el, text } = await render({ 'GET /account/apps': fail(500, 'server_error') });
+      await vi.waitFor(() => expect(text()).toContain("Your apps couldn't be loaded right now."));
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+      expect(items(el)).toHaveLength(2);
+    });
+  });
+
+  describe('after accepting an invitation', () => {
+    it('welcomes the person and suggests two-step verification', async () => {
+      const { el, text } = await render({}, '?tenant=acme&welcome=1');
+      expect(el.querySelector('.notice.ok')).not.toBeNull();
+      expect(text()).toContain('Your account is ready. Protect it with two-step verification below: an authenticator app or a paired phone.');
+    });
+
+    it('only says the account is ready when two-step verification is already on', async () => {
+      const { el } = await render({ 'GET /account/overview': ok(overview({ mfa: { totp: true, recovery_codes_left: 10 } })) }, '?tenant=acme&welcome=1');
+      expect(el.querySelector('.notice.ok')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Your account is ready.');
+    });
+
+    it('shows no welcome on an ordinary visit', async () => {
+      const { el } = await render();
+      expect(el.querySelector('.notice')).toBeNull();
     });
   });
 

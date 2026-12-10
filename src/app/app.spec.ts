@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { App, browser } from './app';
 import { fail, fakeApi, held, offline, ok } from '../testing/fake-api';
 import { ASSERTION_JSON, assertionCredential, attestationCredential, stubWebAuthn } from '../testing/webauthn';
@@ -583,6 +583,49 @@ describe('App (sign-in page)', () => {
       expect(page.button('Email me a code')).toBeDefined();
     });
 
+    describe('for an app that needs it, when nothing is set up', () => {
+      const SETUP_FIRST = { mfa_required: true, methods: ['email'], setup_required: 'two_step', email_hint: 'a***@example.com' };
+
+      it('explains first, and emails nothing until asked', async () => {
+        const page = await render({ 'POST /login/password': ok(SETUP_FIRST) });
+        await signIn(page);
+        expect(page.heading()).toBe('Set up two-step verification');
+        expect(page.text()).toContain(
+          "Art Studio needs two-step verification, and you haven't set it up yet. We'll confirm it's you with a code sent to a***@example.com, then you'll set it up.");
+        expect(page.api.sent('POST /login/mfa/email/send')).toHaveLength(0);
+        expect(page.el.querySelector('#mfa-code')).toBeNull();
+      });
+
+      it('sends the code on "Send code", then goes on to set-up after it', async () => {
+        const page = await render({
+          'POST /login/password': ok(SETUP_FIRST),
+          'POST /login/mfa/email/send': ok({ sent_to: 'a***@example.com' }),
+          'POST /login/mfa/verify': ok({ enroll_token: 'e1', mfa_setup: 'required' }),
+        });
+        await signIn(page);
+        await page.click('Send code');
+        expect(page.api.sent('POST /login/mfa/email/send')[0]!.body).toEqual({ tx: 'tx1' });
+        expect(page.text()).toContain('We emailed a 6-digit code to a***@example.com.');
+        page.fill({ '#mfa-code': '424242' });
+        await page.click('Verify');
+        expect(page.heading()).toBe('Set up two-step verification');
+        expect(page.text()).toContain('Art Studio needs it before you continue.');
+        expect(page.text()).not.toContain('Later');
+      });
+
+      it('says a security key comes next for an app that only takes one', async () => {
+        const page = await render({ 'POST /login/password': ok({ ...SETUP_FIRST, setup_required: 'security_key', email_hint: 'r***' }) });
+        await signIn(page);
+        expect(page.text()).toContain("with a code sent to r***, then you'll add your security key.");
+      });
+
+      it('keeps the usual wording for someone who has set something up', async () => {
+        const page = await mfaPage(['email']);
+        expect(page.heading()).toBe('Two-step verification');
+        expect(page.button('Email me a code')).toBeDefined();
+      });
+    });
+
     it('shows an error when the email cannot be sent', async () => {
       const page = await mfaPage(['email'], { 'POST /login/mfa/email/send': offline });
       await page.click('Email me a code');
@@ -854,4 +897,362 @@ describe('App (sign-in page)', () => {
       });
     });
   });
+
+  describe('two-step set-up after signing in', () => {
+    const SECRET = 'JBSWY3DPEHPK3PXP';
+    const URI = `otpauth://totp/geeth.world:ada%40example.com?secret=${SECRET}&issuer=geeth.world`;
+    const CODES = ['AAAA-BBBB-CCCC', 'DDDD-EEEE-FFFF'];
+    const SETUP_ROUTES = {
+      'POST /login/password': ok({ enroll_token: 'e1', mfa_setup: 'offered' }),
+      'POST /login/setup/totp': ok({ secret: SECRET, otpauth_uri: URI }),
+      'POST /login/setup/totp/confirm': ok({ recovery_codes: CODES }),
+      'POST /login/passkey/confirm/send': ok({ sent_to: 'a***@example.com' }),
+      'POST /login/passkey/confirm/verify': ok(),
+      'POST /login/passkey/register/options': ok(CREATION_OPTIONS),
+      'POST /login/passkey/register': ok(),
+      'POST /login/continue': back(),
+    };
+
+    async function setupPage(routes: Parameters<typeof fakeApi>[0] = {}, { passkeys = true } = {}) {
+      const webauthn = passkeys ? stubWebAuthn() : null;
+      const page = await render({ ...SETUP_ROUTES, ...routes });
+      await signIn(page);
+      return { ...page, webauthn };
+    }
+
+    function stubClipboard() {
+      const writeText = vi.fn(async (_text: string) => undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      onTestFinished(() => {
+        delete (navigator as { clipboard?: unknown }).clipboard;
+      });
+      return writeText;
+    }
+
+    describe('offered, when nothing is set up', () => {
+      it('says two-step verification is not set up and offers an authenticator app or a passkey, or Later', async () => {
+        const page = await setupPage();
+        expect(page.heading()).toBe('Protect your account');
+        expect(page.text()).toContain('Two-step verification is not set up. Anyone who learns your password can sign in as you.');
+        expect(page.button('Set up an authenticator app')).toBeDefined();
+        expect(page.button('Add a passkey')).toBeDefined();
+        expect(page.text()).toContain("We'll remind you on this device in 7 days.");
+        expect(page.api.sent('POST /login/continue')).toHaveLength(0);
+      });
+
+      it('goes straight to the app on "Later", and says so, so it is remembered', async () => {
+        const page = await setupPage();
+        await page.click('Later');
+        expect(page.api.sent('POST /login/continue')[0]!.body).toEqual({ enroll_token: 'e1', later: true });
+        expect(page.assign).toHaveBeenCalledWith(BACK);
+      });
+
+      it('still offers the authenticator app in a browser without passkeys', async () => {
+        const page = await setupPage({}, { passkeys: false });
+        expect(page.heading()).toBe('Protect your account');
+        expect(page.text()).not.toContain('Add a passkey');
+        expect(page.assign).not.toHaveBeenCalled();
+      });
+
+      it('sets up an authenticator app: QR code and setup key, the first code, recovery codes, then the app', async () => {
+        const page = await setupPage();
+        const writeText = stubClipboard();
+        await page.click('Set up an authenticator app');
+        expect(page.api.sent('POST /login/setup/totp')[0]!.body).toEqual({ enroll_token: 'e1' });
+        expect(page.heading()).toBe('Set up your authenticator app');
+        expect(page.el.querySelector('svg.qr[aria-label="QR code for your authenticator app"]')).not.toBeNull();
+        expect(page.el.querySelector('code.key')!.textContent).toBe('JBSW Y3DP EHPK 3PXP');
+        expect(page.el.querySelector<HTMLAnchorElement>('a[href^="otpauth:"]')!.getAttribute('href')).toBe(URI);
+
+        page.fill({ '#setup-code': ' 123456 ' });
+        await page.click('Turn on');
+        expect(page.api.sent('POST /login/setup/totp/confirm')[0]!.body).toEqual({ enroll_token: 'e1', code: '123456' });
+        expect(page.heading()).toBe('Two-step verification is on');
+        expect(page.el.querySelector('pre.codes')!.textContent).toBe(CODES.join('\n'));
+        expect(page.api.sent('POST /login/continue')).toHaveLength(0);
+
+        await page.click('Copy codes');
+        expect(writeText).toHaveBeenCalledWith(CODES.join('\n'));
+        expect(page.button('Copied')).toBeDefined();
+
+        await page.click("I've saved them. Continue to Art Studio");
+        expect(page.api.sent('POST /login/continue')[0]!.body).toEqual({ enroll_token: 'e1' });
+        expect(page.assign).toHaveBeenCalledWith(BACK);
+      });
+
+      it('wants the 6-digit code from the app before calling the server', async () => {
+        const page = await setupPage();
+        await page.click('Set up an authenticator app');
+        page.fill({ '#setup-code': '12 34' });
+        await page.click('Turn on');
+        expect(page.alert()).toBe('Enter the 6-digit code from the app.');
+        expect(page.api.sent('POST /login/setup/totp/confirm')).toHaveLength(0);
+      });
+
+      it("explains a wrong code (usually the phone's clock) and clears the field", async () => {
+        const page = await setupPage({ 'POST /login/setup/totp/confirm': [fail(400, 'invalid_code'), ok({ recovery_codes: CODES })] });
+        await page.click('Set up an authenticator app');
+        page.fill({ '#setup-code': '000000' });
+        await page.click('Turn on');
+        expect(page.alert()).toBe('That code is wrong. Check the time on your phone and try again.');
+        expect(page.input('#setup-code').value).toBe('');
+        expect(document.activeElement).toBe(page.input('#setup-code'));
+        page.fill({ '#setup-code': '123456' });
+        await page.click('Turn on');
+        expect(page.heading()).toBe('Two-step verification is on');
+      });
+
+      it('goes back to the choice when the setup timed out, or on "Back"', async () => {
+        const page = await setupPage({ 'POST /login/setup/totp/confirm': fail(400, 'setup_expired') });
+        await page.click('Set up an authenticator app');
+        await page.click('Back');
+        expect(page.heading()).toBe('Protect your account');
+        await page.click('Set up an authenticator app');
+        page.fill({ '#setup-code': '123456' });
+        await page.click('Turn on');
+        expect(page.heading()).toBe('Protect your account');
+        expect(page.alert()).toBe('Setup timed out. Start again.');
+      });
+
+      it('shows an error on the choice when the setup cannot start', async () => {
+        const page = await setupPage({ 'POST /login/setup/totp': offline });
+        await page.click('Set up an authenticator app');
+        expect(page.heading()).toBe('Protect your account');
+        expect(page.alert()).toBe("Can't reach geeth.world. Check your connection and try again.");
+      });
+
+      it('adds a passkey after an emailed code, so it counts as two factors; "Back" returns to the choice', async () => {
+        const page = await setupPage();
+        page.webauthn!.create.mockResolvedValue(attestationCredential(['internal'], 'platform'));
+        await page.click('Add a passkey');
+        expect(page.heading()).toBe("Confirm it's you");
+        expect(page.text()).not.toContain('Not now');
+        await page.click('Back');
+        expect(page.heading()).toBe('Protect your account');
+
+        await page.click('Add a passkey');
+        page.fill({ '#confirm-code': '123456' });
+        await page.click('Confirm and add passkey');
+        expect(page.api.sent('POST /login/passkey/confirm/verify')[0]!.body).toEqual({ enroll_token: 'e1', code: '123456' });
+        expect(page.api.sent('POST /login/passkey/register')).toHaveLength(1);
+        expect(page.assign).toHaveBeenCalledWith(BACK);
+      });
+    });
+
+    describe('required by the app', () => {
+      const REQUIRED = { 'POST /login/password': ok({ enroll_token: 'e1', mfa_setup: 'required' }) };
+
+      it('asks for set-up with no way to skip it', async () => {
+        const page = await setupPage(REQUIRED);
+        expect(page.heading()).toBe('Set up two-step verification');
+        expect(page.text()).toContain("Art Studio needs it before you continue. From now on, you'll confirm it's you with an authenticator app or a passkey.");
+        expect(page.text()).not.toContain('Later');
+        expect(page.text()).not.toContain('remind you');
+      });
+
+      it('adds a passkey straight away: the emailed code already proved it is you', async () => {
+        const page = await setupPage(REQUIRED);
+        page.webauthn!.create.mockResolvedValue(attestationCredential(['internal'], 'platform'));
+        await page.click('Add a passkey');
+        expect(page.api.sent('POST /login/passkey/confirm/send')).toHaveLength(0);
+        expect(page.api.sent('POST /login/passkey/register')[0]!.body).toMatchObject({ enroll_token: 'e1' });
+        expect(page.assign).toHaveBeenCalledWith(BACK);
+      });
+
+      it('explains a cancelled passkey prompt and stays on the choice', async () => {
+        const page = await setupPage(REQUIRED);
+        page.webauthn!.create.mockRejectedValue(cancelled());
+        await page.click('Add a passkey');
+        expect(page.alert()).toBe('Passkey not added. Try again, or set up an authenticator app.');
+        expect(page.heading()).toBe('Set up two-step verification');
+        expect(page.assign).not.toHaveBeenCalled();
+      });
+
+      it('sets up an authenticator app the same way, then continues', async () => {
+        const page = await setupPage(REQUIRED);
+        await page.click('Set up an authenticator app');
+        page.fill({ '#setup-code': '123456' });
+        await page.click('Turn on');
+        await page.click("I've saved them. Continue to Art Studio");
+        expect(page.assign).toHaveBeenCalledWith(BACK);
+      });
+
+      it('explains when the server says set-up is not finished', async () => {
+        const page = await setupPage({ ...REQUIRED, 'POST /login/setup/totp/confirm': ok({ recovery_codes: CODES }), 'POST /login/continue': fail(403, 'mfa_setup_required') });
+        await page.click('Set up an authenticator app');
+        page.fill({ '#setup-code': '123456' });
+        await page.click('Turn on');
+        await page.click("I've saved them. Continue to Art Studio");
+        expect(page.alert()).toBe('Set up an authenticator app or a passkey to continue.');
+      });
+    });
+  });
+
+  describe('identity providers', () => {
+    const PROVIDERS = [{ id: 'google', name: 'Google', type: 'google' }, { id: 'acme', name: 'Acme SSO', type: 'oidc' }];
+    const withProviders = () => ok({ ...TX, providers: PROVIDERS });
+    const START = (provider: string, hint?: string) =>
+      `http://localhost:7001/login/federated/start?tx=tx1&provider=${provider}${hint ? `&login_hint=${encodeURIComponent(hint)}` : ''}`;
+
+    it('offers "Continue with …" for each provider, above the email form, with Google\'s own logo', async () => {
+      const page = await render({ 'GET /login/transaction': withProviders() });
+      const labels = [...page.el.querySelectorAll('.sign-in-options button')].map((b) => b.textContent!.trim());
+      expect(labels).toEqual(['Continue with Google', 'Continue with Acme SSO']);
+      const buttons = page.el.querySelectorAll('.sign-in-options button');
+      expect(buttons[0]!.querySelector('app-brand-logo path')?.getAttribute('fill')).toBe('#EA4335');
+      expect(buttons[0]!.querySelector('app-icon')).toBeNull();
+      expect(buttons[1]!.querySelector('app-icon')).not.toBeNull();
+      expect(buttons[1]!.querySelector('app-brand-logo')).toBeNull();
+      expect(page.el.querySelector('.divider')!.textContent!.trim()).toBe('or use your email');
+    });
+
+    it('shows no provider buttons when the tenant has none', async () => {
+      const page = await render();
+      expect(page.el.querySelector('.sign-in-options')).toBeNull();
+      expect(page.text()).not.toContain('Continue with');
+    });
+
+    it('goes to the provider through the auth server', async () => {
+      const page = await render({ 'GET /login/transaction': withProviders() });
+      await page.click('Continue with Acme SSO');
+      expect(page.assign).toHaveBeenCalledWith(START('acme'));
+      expect(page.el.querySelector('[role="status"]')!.textContent!.trim()).toBe('Taking you to Acme SSO…');
+    });
+
+    it('finishes the sign-in when the provider sends the person back, and cleans the address bar', async () => {
+      const page = await render({ 'GET /login/transaction': withProviders(), 'POST /login/federated/complete': back() }, '?tx=tx1&federated=1');
+      await vi.waitFor(() => expect(page.assign).toHaveBeenCalledWith(BACK));
+      expect(page.api.sent('POST /login/federated/complete')[0]!.body).toEqual({ tx: 'tx1' });
+      expect(location.search).toBe('?tx=tx1');
+      expect(page.heading()).toBe('Signed in');
+    });
+
+    it('asks for the second step when the app needs one', async () => {
+      const page = await render({
+        'GET /login/transaction': withProviders(), 'POST /login/federated/complete': ok({ mfa_required: true, methods: ['totp'] }),
+      }, '?tx=tx1&federated=1');
+      await vi.waitFor(() => expect(page.heading()).toBe('Two-step verification'));
+      expect(page.assign).not.toHaveBeenCalled();
+    });
+
+    it('shows the sign-in form with the reason when finishing fails', async () => {
+      const page = await render({
+        'GET /login/transaction': withProviders(), 'POST /login/federated/complete': fail(401, 'invalid_credentials'),
+      }, '?tx=tx1&federated=1');
+      await vi.waitFor(() => expect(page.heading()).toBe('Sign in'));
+      expect(page.alert()).toBe('Email or password is incorrect.');
+    });
+
+    it('explains what went wrong at the provider', async () => {
+      for (const [code, message] of [
+        ['no_account', "There's no account for that email address yet. Ask the app's administrator for access, or sign in another way."],
+        ['cancelled', 'Sign-in was cancelled. Choose how you want to sign in.'],
+        ['email_not_verified', "Your account at that provider has no verified email address, so it can't be used here. Verify it there, or sign in another way."],
+        ['something_new', 'Something went wrong. Try again.'],
+      ]) {
+        const page = await render({ 'GET /login/transaction': withProviders() }, `?tx=tx1&federated_error=${code}`);
+        expect(page.heading(), code).toBe('Sign in');
+        expect(page.alert(), code).toBe(message);
+        expect(location.search, code).toBe('?tx=tx1');
+        page.fixture.destroy();
+      }
+    });
+
+    it('says the sign-in expired, with or without a transaction', async () => {
+      expect((await render({}, '?tx=tx1&federated_error=login_expired')).heading()).toBe('Sign-in expired');
+      expect((await render({}, '?federated_error=login_expired')).heading()).toBe('Sign-in expired');
+      const lost = await render({}, '?federated_error=provider_error');
+      expect(lost.heading()).toBe('Nothing to sign in to');
+      expect(lost.alert()).toBe("We couldn't sign you in with that provider. Try again, or sign in another way.");
+      expect(lost.api.requests).toEqual([]);
+    });
+
+    describe('home-realm discovery', () => {
+      async function typeEmail(page: Page, email: string) {
+        const input = page.input('#email');
+        input.value = email;
+        input.dispatchEvent(new Event('input'));
+        await tick(page, 400);
+      }
+
+      it('sends people whose domain has a provider there, with their email as a hint', async () => {
+        fakeTimeouts();
+        const page = await render({
+          'GET /login/transaction': withProviders(),
+          'POST /login/federated/discover': ok({ provider: { id: 'acme', name: 'Acme SSO', type: 'oidc' } }),
+        });
+        await typeEmail(page, 'ada@acme.com');
+        expect(page.api.sent('POST /login/federated/discover')[0]!.body).toEqual({ tx: 'tx1', email: 'ada@acme.com' });
+        expect(page.text()).toContain('Your organization signs you in with Acme SSO.');
+        expect(page.input('#password').hidden).toBe(true);
+        page.el.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+        await page.fixture.whenStable();
+        expect(page.el.querySelector('button[type=submit]')).toBeNull();
+        expect(page.assign).toHaveBeenCalledWith(START('acme', 'ada@acme.com'));
+        expect(page.api.sent('POST /login/password')).toEqual([]);
+        vi.useRealTimers();
+      });
+
+      it('waits for a complete address and a pause before asking', async () => {
+        fakeTimeouts();
+        const page = await render({ 'GET /login/transaction': withProviders(), 'POST /login/federated/discover': ok({ provider: null }) });
+        await typeEmail(page, 'ada@acme');
+        const input = page.input('#email');
+        input.value = 'ada@acme.c';
+        input.dispatchEvent(new Event('input'));
+        await tick(page, 100);
+        expect(page.api.sent('POST /login/federated/discover')).toEqual([]);
+        await typeEmail(page, 'ada@acme.com');
+        expect(page.api.sent('POST /login/federated/discover').length).toBe(1);
+        expect(page.input('#password').hidden).toBe(false);
+        vi.useRealTimers();
+      });
+
+      it('lets the person use a password instead, and stops asking for that domain', async () => {
+        fakeTimeouts();
+        const page = await render({
+          'GET /login/transaction': withProviders(),
+          'POST /login/federated/discover': ok({ provider: { id: 'acme', name: 'Acme SSO', type: 'oidc' } }),
+          'POST /login/password': back(),
+        });
+        await typeEmail(page, 'ada@acme.com');
+        await page.click('Use a password instead');
+        expect(page.input('#password').hidden).toBe(false);
+        await typeEmail(page, 'bob@acme.com');
+        expect(page.api.sent('POST /login/federated/discover').length).toBe(1);
+        vi.useRealTimers();
+        await signIn(page, 'bob@acme.com');
+        expect(page.assign).toHaveBeenCalledWith(BACK);
+      });
+
+      it('checks the domain when Enter is pressed before the pause, without a password', async () => {
+        const page = await render({
+          'GET /login/transaction': withProviders(),
+          'POST /login/federated/discover': ok({ provider: { id: 'acme', name: 'Acme SSO', type: 'oidc' } }),
+        });
+        page.fill({ '#email': 'ada@acme.com' });
+        await page.click('Sign in');
+        await vi.waitFor(() => expect(page.assign).toHaveBeenCalledWith(START('acme', 'ada@acme.com')));
+      });
+
+      it('never asks when the tenant has no providers', async () => {
+        fakeTimeouts();
+        const page = await render();
+        await typeEmail(page, 'ada@acme.com');
+        expect(page.api.sent('POST /login/federated/discover')).toEqual([]);
+        vi.useRealTimers();
+      });
+
+      it('keeps the password form working when discovery fails', async () => {
+        fakeTimeouts();
+        const page = await render({ 'GET /login/transaction': withProviders(), 'POST /login/federated/discover': fail(500, 'server_error'), 'POST /login/password': back() });
+        await typeEmail(page, 'ada@acme.com');
+        expect(page.alert()).toBeNull();
+        vi.useRealTimers();
+        await signIn(page);
+        expect(page.assign).toHaveBeenCalledWith(BACK);
+      });
+    });
+  });
+
 });

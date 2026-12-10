@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
-import { apiCall, apiPost, LoginApi, LoginError } from './login-api';
+import { apiCall, apiPost, federatedStartUrl, LoginApi, LoginError } from './login-api';
 import { API_ORIGIN, fail, fakeApi, offline, ok } from '../testing/fake-api';
 
 /** Leading zero bits of SHA-256(challenge + ":" + nonce), to check a "not a robot" answer. */
@@ -80,6 +80,12 @@ describe('apiCall', () => {
     expect((await rejection(apiCall('/x', { method: 'POST' }))).code).toBe('second_factor_required');
   });
 
+  it('knows the two-step set-up errors', async () => {
+    fakeApi({ 'POST /x': [fail(403, 'mfa_setup_required'), fail(400, 'setup_expired')] });
+    expect((await rejection(apiCall('/x', { method: 'POST' }))).code).toBe('mfa_setup_required');
+    expect((await rejection(apiCall('/x', { method: 'POST' }))).code).toBe('setup_expired');
+  });
+
   it('reports an error code it does not know as "unknown", keeping the body', async () => {
     fakeApi({ 'GET /x': fail(400, 'capture_expired') });
     const err = await rejection(apiCall('/x'));
@@ -118,13 +124,46 @@ describe('LoginApi', () => {
   describe('transaction', () => {
     it('reads the app name and the sign-up settings', async () => {
       const api = fakeApi({ 'GET /login/transaction': ok({ client_name: 'Art Studio', signup_enabled: true, signup: true }) });
-      expect(await service().transaction('a b&c')).toEqual({ clientName: 'Art Studio', signupEnabled: true, signup: true });
+      expect(await service().transaction('a b&c')).toEqual({ clientName: 'Art Studio', signupEnabled: true, signup: true, providers: [] });
       expect(api.requests[0]!.path).toBe('/login/transaction?tx=a%20b%26c');
     });
 
     it('offers sign-up only when the server says exactly true', async () => {
       fakeApi({ 'GET /login/transaction': ok({ client_name: 'Art Studio', signup_enabled: 'yes', signup: 1 }) });
-      expect(await service().transaction('tx1')).toEqual({ clientName: 'Art Studio', signupEnabled: false, signup: false });
+      expect(await service().transaction('tx1')).toEqual({ clientName: 'Art Studio', signupEnabled: false, signup: false, providers: [] });
+    });
+
+    it('lists the identity providers to offer, dropping anything malformed', async () => {
+      fakeApi({ 'GET /login/transaction': ok({ client_name: 'Art Studio', providers: [
+        { id: 'google', name: 'Google', type: 'google' }, { id: 'acme', name: 'Acme SSO', type: 'oidc' },
+        { id: 'x', name: 'Odd', type: 'saml' }, { id: 7, name: 'Bad', type: 'oidc' }, null, 'google',
+      ] }) });
+      expect((await service().transaction('tx1')).providers).toEqual([
+        { id: 'google', name: 'Google', type: 'google' }, { id: 'acme', name: 'Acme SSO', type: 'oidc' },
+      ]);
+      fakeApi({ 'GET /login/transaction': ok({ client_name: 'Art Studio', providers: 'google' }) });
+      expect((await service().transaction('tx1')).providers).toEqual([]);
+    });
+  });
+
+  describe('identity providers', () => {
+    it('builds the start address at the auth server, with the email as a hint when known', () => {
+      expect(federatedStartUrl('t x', 'google')).toBe(`${API_ORIGIN}/login/federated/start?tx=t+x&provider=google`);
+      expect(federatedStartUrl('tx1', 'acme', 'ada@acme.com')).toBe(`${API_ORIGIN}/login/federated/start?tx=tx1&provider=acme&login_hint=ada%40acme.com`);
+    });
+
+    it('asks which provider an email signs in with (home-realm discovery)', async () => {
+      const api = fakeApi({ 'POST /login/federated/discover': [ok({ provider: { id: 'acme', name: 'Acme SSO', type: 'oidc' } }), ok({ provider: null })] });
+      expect(await service().discoverRealm('tx1', 'ada@acme.com')).toEqual({ id: 'acme', name: 'Acme SSO', type: 'oidc' });
+      expect(api.requests[0]!.body).toEqual({ tx: 'tx1', email: 'ada@acme.com' });
+      expect(await service().discoverRealm('tx1', 'ada@gmail.com')).toBeNull();
+    });
+
+    it('finishes the provider sign-in: back to the app, or on to a second step', async () => {
+      const api = fakeApi({ 'POST /login/federated/complete': [ok({ redirect_to: 'https://art.example/cb?code=1' }), ok({ mfa_required: true, methods: ['totp'] })] });
+      expect(await service().completeFederated('tx1')).toEqual({ redirectTo: 'https://art.example/cb?code=1' });
+      expect(api.requests[0]!.body).toEqual({ tx: 'tx1' });
+      expect(await service().completeFederated('tx1')).toEqual({ mfa: ['totp'] });
     });
   });
 
@@ -150,6 +189,32 @@ describe('LoginApi', () => {
       fakeApi({ 'POST /login/password': [ok({ enroll_token: 'e1' }), ok({ enroll_token: 'e2', enroll_required: 'device_key' })] });
       expect(await service().passwordLogin('tx1', 'a@b.c', 'pw')).toEqual({ enrollToken: 'e1', deviceKeyRequired: false });
       expect(await service().passwordLogin('tx1', 'a@b.c', 'pw')).toEqual({ enrollToken: 'e2', deviceKeyRequired: true });
+    });
+
+    it('says when two-step set-up is offered or required after signing in, and ignores values it does not know', async () => {
+      fakeApi({
+        'POST /login/password': [
+          ok({ enroll_token: 'e1', mfa_setup: 'offered' }),
+          ok({ enroll_token: 'e2', mfa_setup: 'required' }),
+          ok({ enroll_token: 'e3', mfa_setup: 'something-new' }),
+        ],
+      });
+      expect(await service().passwordLogin('tx1', 'a@b.c', 'pw')).toEqual({ enrollToken: 'e1', deviceKeyRequired: false, setup: 'offered' });
+      expect(await service().passwordLogin('tx1', 'a@b.c', 'pw')).toEqual({ enrollToken: 'e2', deviceKeyRequired: false, setup: 'required' });
+      expect(await service().passwordLogin('tx1', 'a@b.c', 'pw')).toEqual({ enrollToken: 'e3', deviceKeyRequired: false });
+    });
+
+    it('passes on that an emailed code comes before set-up, with the masked address it will go to', async () => {
+      fakeApi({
+        'POST /login/password': [
+          ok({ mfa_required: true, methods: ['email'], setup_required: 'two_step', email_hint: 'a***@example.com' }),
+          ok({ mfa_required: true, methods: ['email'], setup_required: 'security_key', email_hint: 'r***' }),
+          ok({ mfa_required: true, methods: ['email'], setup_required: 'unknown' }),
+        ],
+      });
+      expect(await service().passwordLogin('tx1', 'a@b.c', 'pw')).toEqual({ mfa: ['email'], setupRequired: 'two_step', emailHint: 'a***@example.com' });
+      expect(await service().passwordLogin('tx1', 'a@b.c', 'pw')).toEqual({ mfa: ['email'], setupRequired: 'security_key', emailHint: 'r***' });
+      expect(await service().passwordLogin('tx1', 'a@b.c', 'pw')).toEqual({ mfa: ['email'] });
     });
 
     it('asks for the second step before anything else', async () => {
@@ -182,6 +247,8 @@ describe('LoginApi', () => {
         'POST /login/password-reset/complete': done,
         'POST /login/passkey/confirm/send': ok({ sent_to: 'a***@example.com' }),
         'POST /login/passkey/confirm/verify': ok(),
+        'POST /login/setup/totp': ok({ secret: 'JBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP' }),
+        'POST /login/setup/totp/confirm': ok({ recovery_codes: ['AAAA-BBBB-CCCC'] }),
         'POST /login/continue': ok({ redirect_to: 'https://art.example/next' }),
       });
       const login = service();
@@ -201,6 +268,8 @@ describe('LoginApi', () => {
       expect(await login.completePasswordReset('tx1', 'ada@example.com', '123456', 'new pw')).toEqual(back);
       expect(await login.sendConfirmCode('e1')).toBe('a***@example.com');
       expect(await login.verifyConfirmCode('e1', '654321')).toBeUndefined();
+      expect(await login.setupTotp('e1')).toEqual({ secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP' });
+      expect(await login.confirmTotpSetup('e1', '123456')).toEqual(['AAAA-BBBB-CCCC']);
       expect(await login.continueToApp('e1')).toBe('https://art.example/next');
 
       expect(api.requests.map((r) => [r.method, r.path, r.body])).toEqual([
@@ -218,8 +287,16 @@ describe('LoginApi', () => {
         ['POST', '/login/password-reset/complete', { tx: 'tx1', email: 'ada@example.com', code: '123456', password: 'new pw' }],
         ['POST', '/login/passkey/confirm/send', { enroll_token: 'e1' }],
         ['POST', '/login/passkey/confirm/verify', { enroll_token: 'e1', code: '654321' }],
+        ['POST', '/login/setup/totp', { enroll_token: 'e1' }],
+        ['POST', '/login/setup/totp/confirm', { enroll_token: 'e1', code: '123456' }],
         ['POST', '/login/continue', { enroll_token: 'e1' }],
       ]);
+    });
+
+    it('says when the person chose "Later" on the two-step set-up offer', async () => {
+      const api = fakeApi({ 'POST /login/continue': ok({ redirect_to: 'https://art.example/next' }) });
+      expect(await service().continueToApp('e1', { later: true })).toBe('https://art.example/next');
+      expect(api.requests[0]!.body).toEqual({ enroll_token: 'e1', later: true });
     });
 
     it('refuses an unsafe link when continuing to the app', async () => {
