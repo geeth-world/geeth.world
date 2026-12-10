@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { apiCall, apiPost, LoginError } from './login-api';
 import { encodeQr, qrPath } from './qr';
+import { Frame } from './ui/frame';
+import { Icon } from './ui/icon';
 
 interface AccountSession {
   id: string;
@@ -50,165 +52,218 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Frame, Icon],
   template: `
-    <main class="card wide">
-      <p class="brand">geeth.world</p>
-
+    <app-frame layout="page">
       @if (state() === 'loading') {
-        <p class="muted" role="status">Loading…</p>
+        <section class="panel"><div class="state"><span class="spinner" aria-hidden="true"></span><p class="muted" role="status">Loading…</p></div></section>
       } @else if (state() === 'signed-out') {
-        <h1>Your account</h1>
-        <p class="muted">You're not signed in here. Sign in through any app that uses geeth.world, then come back.</p>
+        <section class="panel narrow">
+          <span class="state-icon"><app-icon name="lock" [size]="24" /></span>
+          <h1>Your account</h1>
+          <p class="muted">You're not signed in here. Sign in through any app that uses geeth.world, then come back.</p>
+        </section>
       } @else if (overview(); as data) {
-        <h1>Your account</h1>
-        <p class="muted">{{ data.user.email }}@if (!data.user.email_verified) { · email not verified yet }</p>
+        <header class="profile">
+          <span class="avatar" aria-hidden="true">{{ initials(data.user) }}</span>
+          <div class="profile-text">
+            <h1>Your account</h1>
+            <p class="muted">{{ data.user.email }}@if (!data.user.email_verified) { · email not verified yet }</p>
+          </div>
+        </header>
 
         @if (error(); as message) {
-          <p class="error" role="alert">{{ message }}</p>
+          <p class="error banner" role="alert">{{ message }}</p>
         }
 
-        <h2>Where you're signed in</h2>
-        <ul class="list">
-          @for (s of data.sessions; track s.id) {
-            <li>
-              <div>
-                <strong>{{ s.device }}</strong>
-                @if (s.current) { <span class="badge">This device</span> }
-                <p class="meta">Signed in {{ when(s.signed_in_at) }} · active {{ when(s.last_active_at) }}@if (s.ip) { · {{ s.ip }} }</p>
-              </div>
-              <button type="button" class="secondary small" (click)="signOut(s)" [disabled]="busy()">Sign out</button>
-            </li>
-          }
-        </ul>
-
-        <h2>Passkeys</h2>
-        @if (data.passkeys.length === 0) {
-          <p class="muted">No passkeys yet. You'll be offered one the next time you sign in with your password.</p>
-        } @else {
+        <section class="panel">
+          <header class="panel-head">
+            <span class="tile"><app-icon name="devices" /></span>
+            <div><h2>Where you're signed in</h2><p class="panel-sub">Browsers and devices with access to your account.</p></div>
+          </header>
           <ul class="list">
-            @for (p of data.passkeys; track p.id) {
+            @for (s of data.sessions; track s.id) {
               <li>
                 <div>
-                  <strong>{{ p.name }}</strong>
-                  @if (p.synced) { <span class="badge">Synced</span> }
-                  <p class="meta">Added {{ when(p.created_at) }}@if (p.last_used_at) { · last used {{ when(p.last_used_at) }} }</p>
+                  <strong>{{ s.device }}</strong>
+                  @if (s.current) { <span class="badge accent">This device</span> }
+                  <p class="meta">Signed in {{ when(s.signed_in_at) }} · active {{ when(s.last_active_at) }}@if (s.ip) { · {{ s.ip }} }</p>
                 </div>
-                <button type="button" class="secondary small" (click)="removePasskey(p)" [disabled]="busy()">Remove</button>
+                <button type="button" class="secondary small" (click)="signOut(s)" [disabled]="busy()">Sign out</button>
               </li>
             }
           </ul>
-        }
-        <h2>Two-step verification</h2>
-        @if (recoveryCodes(); as codes) {
-          <p>Save these recovery codes somewhere safe, like a password manager. Each one signs you in once if you lose your phone.</p>
-          <pre class="codes">{{ codes.join('\n') }}</pre>
-          <div class="row">
-            <button type="button" class="secondary small" (click)="copy(codes.join('\n'))">Copy</button>
-            <button type="button" class="small" (click)="recoveryCodes.set(null)">I've saved them</button>
-          </div>
-        } @else if (totpSetup(); as setup) {
-          <ol class="steps">
-            <li>Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) and scan this code.</li>
-          </ol>
-          @if (qr(setup.otpauth_uri); as code) {
-            <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="QR code for your authenticator app">
-              <rect [attr.width]="code.size" [attr.height]="code.size" fill="#fff" />
-              <path [attr.d]="code.path" fill="#000" />
-            </svg>
-          }
-          <ol class="steps" start="2">
-            <li>Can't scan? Choose “enter a setup key” and type <code class="key">{{ grouped(setup.secret) }}</code>,
-              or <a [href]="setup.otpauth_uri">open it in the app</a> on this device.</li>
-            <li>Enter the 6-digit code the app shows.</li>
-          </ol>
-          <form class="inline" (submit)="confirmTotp($event, setupCode)" novalidate>
-            <input #setupCode inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" aria-label="Code from the app" [disabled]="busy()" />
-            <button type="submit" class="small" [disabled]="busy()">Turn on</button>
-            <button type="button" class="secondary small" (click)="totpSetup.set(null)" [disabled]="busy()">Cancel</button>
-          </form>
-        } @else if (data.mfa.totp) {
-          <p>On. Signing in with your password also asks for a code from your authenticator app.
-            {{ data.mfa.recovery_codes_left }} recovery codes left.</p>
-          <form class="inline" (submit)="$event.preventDefault()" novalidate>
-            <input #manageCode inputmode="numeric" autocomplete="one-time-code" maxlength="14" placeholder="Code from the app" aria-label="Code from the app" [disabled]="busy()" />
-            <button type="button" class="secondary small" (click)="newRecoveryCodes(manageCode)" [disabled]="busy()">New recovery codes</button>
-            <button type="button" class="secondary small" (click)="disableTotp(manageCode)" [disabled]="busy()">Turn off</button>
-          </form>
-        } @else {
-          <p class="muted">Add a code from an authenticator app as a second step after your password.</p>
-          <button type="button" class="secondary small" (click)="startTotp()" [disabled]="busy()">Set up an authenticator app</button>
-        }
+        </section>
 
-        <h2>Phones that approve sign-ins</h2>
-        @if (pairing(); as pair) {
-          <p>Open the geeth.world authenticator app on your phone, choose “Pair”, and scan this code. It works once, for 10 minutes.</p>
-          @if (qr(pair.link); as code) {
-            <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="Pairing QR code">
-              <rect [attr.width]="code.size" [attr.height]="code.size" fill="#fff" />
-              <path [attr.d]="code.path" fill="#000" />
-            </svg>
-          }
-          <p class="hint">Can't scan? Copy the pairing link into the app: <button type="button" class="link inline-link" (click)="copy(pair.link)">copy link</button></p>
-          <button type="button" class="secondary small" (click)="donePairing()">Done</button>
-        } @else {
-          @if (data.authenticators.length) {
+        <section class="panel">
+          <header class="panel-head">
+            <span class="tile"><app-icon name="passkey" /></span>
+            <div><h2>Passkeys</h2><p class="panel-sub">Sign in with your fingerprint, face or screen lock. They can't be phished.</p></div>
+          </header>
+          @if (data.passkeys.length === 0) {
+            <p class="empty-line">No passkeys yet. You'll be offered one the next time you sign in with your password.</p>
+          } @else {
             <ul class="list">
-              @for (d of data.authenticators; track d.id) {
+              @for (p of data.passkeys; track p.id) {
                 <li>
                   <div>
-                    <strong>{{ d.name }}</strong>
-                    <p class="meta">Paired {{ when(d.paired_at) }}@if (d.last_used_at) { · last used {{ when(d.last_used_at) }} }</p>
+                    <strong>{{ p.name }}</strong>
+                    @if (p.synced) { <span class="badge">Synced</span> }
+                    <p class="meta">Added {{ when(p.created_at) }}@if (p.last_used_at) { · last used {{ when(p.last_used_at) }} }</p>
                   </div>
-                  <button type="button" class="secondary small" (click)="removePhone(d)" [disabled]="busy()">Remove</button>
+                  <button type="button" class="secondary small" (click)="removePasskey(p)" [disabled]="busy()">Remove</button>
                 </li>
               }
             </ul>
-          } @else {
-            <p class="muted">Approve sign-ins with a tap on your phone instead of typing codes.</p>
           }
-          <button type="button" class="secondary small" (click)="startPairing()" [disabled]="busy()">Pair a phone</button>
-        }
+        </section>
 
-        <h2>Verify your identity</h2>
-        @switch (identity()?.status) {
-          @case ('verified') {
-            <p>Your ID is verified ({{ documentLabel(identity()!.document_type) }}, {{ identity()!.country }})@if (identity()!.verified_at; as at) {, since {{ when(at) }}}.</p>
-          }
-          @case ('pending') {
-            <p class="muted">Your ID photos were sent@if (identity()!.submitted_at; as at) { {{ when(at) }}} and are waiting for review. This page updates when there is an answer.</p>
-          }
-          @default {
-            @if (identity()?.status === 'rejected') {
-              <p class="error" role="alert">Your last ID check was not accepted@if (identity()!.reason; as reason) {: {{ reason }}}. You can try again.</p>
-            }
-            @if (capture(); as cap) {
-              <p>Scan this code with your phone's camera and follow the steps: a photo of your ID, then a selfie. The link works once, for 30 minutes.</p>
-              @if (qr(cap.url); as code) {
-                <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="QR code to continue on your phone">
+        <section class="panel">
+          <header class="panel-head">
+            <span class="tile"><app-icon name="shield" /></span>
+            <div><h2>Two-step verification</h2><p class="panel-sub">A code from an authenticator app after your password.</p></div>
+            <span class="pill" [class.on]="data.mfa.totp" aria-hidden="true">{{ data.mfa.totp ? 'On' : 'Off' }}</span>
+          </header>
+          @if (recoveryCodes(); as codes) {
+            <p>Save these recovery codes somewhere safe, like a password manager. Each one signs you in once if you lose your phone.</p>
+            <pre class="codes">{{ codes.join('\n') }}</pre>
+            <div class="row">
+              <button type="button" class="secondary small" (click)="copy(codes.join('\n'))">Copy</button>
+              <button type="button" class="small" (click)="recoveryCodes.set(null)">I've saved them</button>
+            </div>
+          } @else if (totpSetup(); as setup) {
+            <div class="setup">
+              @if (qr(setup.otpauth_uri); as code) {
+                <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="QR code for your authenticator app">
                   <rect [attr.width]="code.size" [attr.height]="code.size" fill="#fff" />
                   <path [attr.d]="code.path" fill="#000" />
                 </svg>
               }
-              <p class="hint">Already on a phone? <a [href]="cap.url">Continue on this device</a> · <button type="button" class="link inline-link" (click)="copy(cap.url)">copy link</button></p>
-              <button type="button" class="secondary small" (click)="stopCapture()">Cancel</button>
+              <div>
+                <ol class="steps">
+                  <li>Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) and scan this code.</li>
+                  <li>Can't scan? Choose “enter a setup key” and type <code class="key">{{ grouped(setup.secret) }}</code>,
+                    or <a [href]="setup.otpauth_uri">open it in the app</a> on this device.</li>
+                  <li>Enter the 6-digit code the app shows.</li>
+                </ol>
+                <form class="inline" (submit)="confirmTotp($event, setupCode)" novalidate>
+                  <input #setupCode inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" aria-label="Code from the app" [disabled]="busy()" />
+                  <button type="submit" class="small" [disabled]="busy()">Turn on</button>
+                  <button type="button" class="secondary small" (click)="totpSetup.set(null)" [disabled]="busy()">Cancel</button>
+                </form>
+              </div>
+            </div>
+          } @else if (data.mfa.totp) {
+            <p>On. Signing in with your password also asks for a code from your authenticator app.
+              {{ data.mfa.recovery_codes_left }} recovery codes left.</p>
+            <form class="inline" (submit)="$event.preventDefault()" novalidate>
+              <input #manageCode inputmode="numeric" autocomplete="one-time-code" maxlength="14" placeholder="Code from the app" aria-label="Code from the app" [disabled]="busy()" />
+              <button type="button" class="secondary small" (click)="newRecoveryCodes(manageCode)" [disabled]="busy()">New recovery codes</button>
+              <button type="button" class="secondary small" (click)="disableTotp(manageCode)" [disabled]="busy()">Turn off</button>
+            </form>
+          } @else {
+            <div class="row spread">
+              <p class="muted">Add a code from an authenticator app as a second step after your password.</p>
+              <button type="button" class="secondary small" (click)="startTotp()" [disabled]="busy()">Set up an authenticator app</button>
+            </div>
+          }
+        </section>
+
+        <section class="panel">
+          <header class="panel-head">
+            <span class="tile"><app-icon name="phone" /></span>
+            <div><h2>Phones that approve sign-ins</h2><p class="panel-sub">The geeth.world authenticator app on your phone.</p></div>
+          </header>
+          @if (pairing(); as pair) {
+            <div class="setup">
+              @if (qr(pair.link); as code) {
+                <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="Pairing QR code">
+                  <rect [attr.width]="code.size" [attr.height]="code.size" fill="#fff" />
+                  <path [attr.d]="code.path" fill="#000" />
+                </svg>
+              }
+              <div>
+                <p>Open the geeth.world authenticator app on your phone, choose “Pair”, and scan this code. It works once, for 10 minutes.</p>
+                <p class="hint">Can't scan? Copy the pairing link into the app: <button type="button" class="link inline-link" (click)="copy(pair.link)">copy link</button></p>
+                <button type="button" class="secondary small" (click)="donePairing()">Done</button>
+              </div>
+            </div>
+          } @else {
+            @if (data.authenticators.length) {
+              <ul class="list">
+                @for (d of data.authenticators; track d.id) {
+                  <li>
+                    <div>
+                      <strong>{{ d.name }}</strong>
+                      <p class="meta">Paired {{ when(d.paired_at) }}@if (d.last_used_at) { · last used {{ when(d.last_used_at) }} }</p>
+                    </div>
+                    <button type="button" class="secondary small" (click)="removePhone(d)" [disabled]="busy()">Remove</button>
+                  </li>
+                }
+              </ul>
+              <div class="row end"><button type="button" class="secondary small" (click)="startPairing()" [disabled]="busy()">Pair a phone</button></div>
             } @else {
-              <p class="muted">
-                Some apps need to know who you really are. Take a photo of your passport, driver's licence or ID card
-                and a selfie; an administrator compares them. Your photos are kept encrypted for a limited time, then deleted.
-              </p>
-              <button type="button" class="secondary small" (click)="startIdentity()" [disabled]="busy()">Verify your ID</button>
+              <div class="row spread">
+                <p class="muted">Approve sign-ins with a tap on your phone instead of typing codes.</p>
+                <button type="button" class="secondary small" (click)="startPairing()" [disabled]="busy()">Pair a phone</button>
+              </div>
             }
           }
-        }
+        </section>
 
-        <p class="hint">Don't recognize a device or passkey? Remove it and reset your password.</p>
+        <section class="panel">
+          <header class="panel-head">
+            <span class="tile"><app-icon name="id" /></span>
+            <div><h2>Verify your identity</h2><p class="panel-sub">For apps that need to know who you really are.</p></div>
+          </header>
+          @switch (identity()?.status) {
+            @case ('verified') {
+              <p class="status-line ok"><app-icon name="check" [size]="18" />Your ID is verified ({{ documentLabel(identity()!.document_type) }}, {{ identity()!.country }})@if (identity()!.verified_at; as at) {, since {{ when(at) }}}.</p>
+            }
+            @case ('pending') {
+              <p class="status-line"><app-icon name="clock" [size]="18" /><span class="muted">Your ID photos were sent@if (identity()!.submitted_at; as at) { {{ when(at) }}} and are waiting for review. This page updates when there is an answer.</span></p>
+            }
+            @default {
+              @if (identity()?.status === 'rejected') {
+                <p class="error" role="alert">Your last ID check was not accepted@if (identity()!.reason; as reason) {: {{ reason }}}. You can try again.</p>
+              }
+              @if (capture(); as cap) {
+                <div class="setup">
+                  @if (qr(cap.url); as code) {
+                    <svg class="qr" [attr.viewBox]="'0 0 ' + code.size + ' ' + code.size" role="img" aria-label="QR code to continue on your phone">
+                      <rect [attr.width]="code.size" [attr.height]="code.size" fill="#fff" />
+                      <path [attr.d]="code.path" fill="#000" />
+                    </svg>
+                  }
+                  <div>
+                    <p>Scan this code with your phone's camera and follow the steps: a photo of your ID, then a selfie. The link works once, for 30 minutes.</p>
+                    <p class="hint">Already on a phone? <a [href]="cap.url">Continue on this device</a> · <button type="button" class="link inline-link" (click)="copy(cap.url)">copy link</button></p>
+                    <button type="button" class="secondary small" (click)="stopCapture()">Cancel</button>
+                  </div>
+                </div>
+              } @else {
+                <div class="row spread">
+                  <p class="muted">
+                    Take a photo of your passport, driver's licence or ID card and a selfie; an administrator compares them.
+                    Your photos are kept encrypted for a limited time, then deleted.
+                  </p>
+                  <button type="button" class="secondary small" (click)="startIdentity()" [disabled]="busy()">Verify your ID</button>
+                </div>
+              }
+            }
+          }
+        </section>
+
+        <p class="hint center"><app-icon name="alert" [size]="16" />Don't recognize a device or passkey? Remove it and reset your password.</p>
       } @else {
-        <h1>Your account</h1>
-        @if (error(); as message) {
-          <p class="error" role="alert">{{ message }}</p>
-        }
+        <section class="panel narrow">
+          <h1>Your account</h1>
+          @if (error(); as message) {
+            <p class="error" role="alert">{{ message }}</p>
+          }
+        </section>
       }
-    </main>
+    </app-frame>
   `,
 })
 export class AccountPage {
@@ -218,6 +273,12 @@ export class AccountPage {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly when = when;
+  /** Up to two letters for the avatar: from the name, else the email. */
+  protected readonly initials = (user: { name: string | null; email: string }) => {
+    const words = (user.name ?? '').trim().split(/\s+/).filter(Boolean);
+    const letters = words.length ? words.slice(0, 2).map((w) => w[0]) : [user.email[0] ?? '?'];
+    return letters.join('').toUpperCase();
+  };
   protected readonly totpSetup = signal<{ secret: string; otpauth_uri: string } | null>(null);
   protected readonly recoveryCodes = signal<string[] | null>(null);
   protected readonly pairing = signal<{ link: string } | null>(null);

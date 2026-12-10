@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
 import { apiPost, LoginError } from './login-api';
+import { Frame } from './ui/frame';
+import { Icon } from './ui/icon';
 
 type Kind = 'front' | 'back' | 'selfie';
 type DocumentType = 'passport' | 'driver_license' | 'id_card';
@@ -47,23 +49,25 @@ async function shrink(file: File): Promise<string> {
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Frame, Icon],
   template: `
-    <main class="card">
-      <p class="brand">geeth.world</p>
+    <app-frame>
 
       @switch (view()) {
         @case ('loading') {
           @if (error(); as message) {
             <p class="error" role="alert">{{ message }}</p>
           } @else {
-            <p class="muted" role="status">Loading…</p>
+            <div class="state"><span class="spinner" aria-hidden="true"></span><p class="muted" role="status">Loading…</p></div>
           }
         }
         @case ('expired') {
+          <span class="state-icon warn"><app-icon name="clock" [size]="24" /></span>
           <h1>This link has expired</h1>
           <p class="muted">Start again from your account page: it shows a new QR code.</p>
         }
         @case ('document') {
+          <span class="state-icon"><app-icon name="id" [size]="24" /></span>
           <h1>Verify your identity</h1>
           <p class="muted">For {{ info()?.account }}. You'll take a photo of your ID and a selfie; an administrator compares them.</p>
           <form (submit)="chooseDocument($event, type, country)" novalidate>
@@ -84,9 +88,14 @@ async function shrink(file: File): Promise<string> {
         }
         @case ('photos') {
           @if (current(); as kind) {
+            <div class="stepper" aria-hidden="true">
+              @for (k of required(); track k; let i = $index) {
+                <span [class.done]="i < stepNumber() - 1" [class.current]="i === stepNumber() - 1"></span>
+              }
+            </div>
+            <p class="eyebrow">Step {{ stepNumber() }} of {{ required().length }}</p>
             <h1>{{ steps[kind].title }}</h1>
             <p class="muted">{{ steps[kind].hint }}</p>
-            <p class="hint">Step {{ stepNumber() }} of {{ required().length }}</p>
             @if (preview(); as url) {
               <img class="id-preview" [src]="url" alt="The last photo you took" />
             }
@@ -94,11 +103,13 @@ async function shrink(file: File): Promise<string> {
               <p class="error" role="alert">{{ message }}</p>
             }
             <label class="button-like" [class.disabled]="busy()">
+              <app-icon name="camera" />
               {{ busy() ? 'Uploading…' : steps[kind].button }}
               <input type="file" accept="image/*" [attr.capture]="kind === 'selfie' ? 'user' : 'environment'" hidden
                      [disabled]="busy()" (change)="take($event, kind)" />
             </label>
           } @else {
+            <span class="state-icon ok"><app-icon name="check" [size]="24" /></span>
             <h1>Ready to send</h1>
             <p class="muted">Your photos go to an administrator for review. They are kept encrypted for a limited time, then deleted.</p>
             @if (error(); as message) {
@@ -108,17 +119,12 @@ async function shrink(file: File): Promise<string> {
           }
         }
         @case ('done') {
+          <span class="state-icon ok"><app-icon name="check" [size]="24" /></span>
           <h1>Sent</h1>
           <p class="muted">You can close this page. Your account page shows the answer once your ID has been reviewed.</p>
         }
       }
-    </main>
-  `,
-  styles: `
-    select { width: 100%; padding: .6rem; font: inherit; border: 1px solid var(--border, #ccc); border-radius: .4rem; margin-bottom: .5rem; }
-    .id-preview { display: block; max-width: 100%; max-height: 14rem; margin: 0 auto 1rem; border-radius: .4rem; }
-    .button-like { display: block; text-align: center; padding: .75rem 1rem; border-radius: .5rem; background: var(--accent, #2457d6); color: #fff; cursor: pointer; font-weight: 600; }
-    .button-like.disabled { opacity: .6; pointer-events: none; }
+    </app-frame>
   `,
 })
 export class VerifyPage {

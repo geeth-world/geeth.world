@@ -131,6 +131,24 @@ describe('AccountPage', () => {
       expect(unverified.text()).toContain('bob@example.com · email not verified yet');
     });
 
+    it('shows initials from the name, or the first letter of the email when there is no name', async () => {
+      const named = await render({ 'GET /account/overview': ok(overview({ user: { email: 'ada@example.com', name: 'ada king lovelace', email_verified: true } })) });
+      expect(named.el.querySelector('.avatar')!.textContent!.trim()).toBe('AK');
+      expect(named.el.querySelector('.avatar')!.getAttribute('aria-hidden')).toBe('true');
+      const single = await render();
+      expect(single.el.querySelector('.avatar')!.textContent!.trim()).toBe('A');
+      const unnamed = await render({ 'GET /account/overview': ok(overview({ user: { email: 'bob@example.com', name: '  ', email_verified: true } })) });
+      expect(unnamed.el.querySelector('.avatar')!.textContent!.trim()).toBe('B');
+    });
+
+    it('marks two-step verification On or Off at a glance', async () => {
+      const off = await render();
+      expect(off.el.querySelector('.pill')!.textContent!.trim()).toBe('Off');
+      const on = await render({ 'GET /account/overview': ok(overview({ mfa: { totp: true, recovery_codes_left: 8 } })) });
+      expect(on.el.querySelector('.pill')!.textContent!.trim()).toBe('On');
+      expect(on.el.querySelector('.pill')!.classList).toContain('on');
+    });
+
     it('ends with advice about devices it does not recognize', async () => {
       const { text } = await render();
       expect(text()).toContain("Don't recognize a device or passkey? Remove it and reset your password.");

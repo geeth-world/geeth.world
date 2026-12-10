@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { Frame } from './ui/frame';
+import { Icon } from './ui/icon';
 import { LoginApi, LoginError, type LoginErrorCode, type LoginOutcome, type MfaMethod } from './login-api';
 import {
   autofillSupported, credentialToJSON, passkeysSupported, toCreationOptions, toRequestOptions, wasCancelled,
@@ -47,25 +49,29 @@ export const browser = {
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Frame, Icon],
   template: `
-    <main class="card">
-      <p class="brand">geeth.world</p>
+    <app-frame>
 
       @switch (view()) {
         @case ('loading') {
-          <p class="muted" role="status">Loading…</p>
+          <div class="state"><span class="spinner" aria-hidden="true"></span><p class="muted" role="status">Loading…</p></div>
         }
         @case ('no-transaction') {
+          <span class="state-icon"><app-icon name="arrow" [size]="24" /></span>
           <h1>Nothing to sign in to</h1>
           <p class="muted">Open the app you want to use and choose “Sign in”.</p>
         }
         @case ('expired') {
+          <span class="state-icon warn"><app-icon name="clock" [size]="24" /></span>
           <h1>Sign-in expired</h1>
           <p class="muted">{{ messages.login_expired }}</p>
         }
         @case ('redirecting') {
+          <span class="state-icon ok"><app-icon name="check" [size]="24" /></span>
           <h1>Signed in</h1>
           <p class="muted" role="status">Taking you back to {{ clientName() }}…</p>
+          <span class="progress" aria-hidden="true"></span>
         }
 
         @case ('form') {
@@ -73,7 +79,7 @@ export const browser = {
           <p class="muted">to continue to <strong>{{ clientName() }}</strong></p>
 
           @if (passkeys) {
-            <button type="button" class="secondary" (click)="passkeyLogin()" [disabled]="busy()">Sign in with a passkey</button>
+            <button type="button" class="secondary with-icon" (click)="passkeyLogin()" [disabled]="busy()"><app-icon name="passkey" />Sign in with a passkey</button>
             <p class="divider"><span>or use your password</span></p>
           }
 
@@ -82,7 +88,10 @@ export const browser = {
             <input #email id="email" type="email" name="username" autocomplete="username webauthn"
                    required maxlength="254" autofocus [disabled]="busy()" [value]="rememberedEmail()" />
 
-            <label for="password">Password</label>
+            <div class="label-row">
+              <label for="password">Password</label>
+              <button type="button" class="link" (click)="startReset(email.value)" [disabled]="busy()">Forgot password?</button>
+            </div>
             <input #password id="password" type="password" name="password" autocomplete="current-password"
                    required maxlength="1024" [disabled]="busy()" />
 
@@ -92,9 +101,8 @@ export const browser = {
 
             <button type="submit" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
             @if (checkingRobot()) { <p class="hint" role="status">Checking you're not a robot. This takes a moment…</p> }
-            <button type="button" class="link" (click)="startReset(email.value)" [disabled]="busy()">Forgot password?</button>
             @if (signupEnabled()) {
-              <button type="button" class="link" (click)="startSignup(email.value)" [disabled]="busy()">New here? Create an account</button>
+              <p class="switch"><button type="button" class="link" (click)="startSignup(email.value)" [disabled]="busy()">New here? Create an account</button></p>
             }
           </form>
         }
@@ -122,6 +130,7 @@ export const browser = {
         }
 
         @case ('signup-complete') {
+          <span class="state-icon"><app-icon name="mail" [size]="24" /></span>
           <h1>Check your email</h1>
           <p class="muted">
             We sent a code to <strong>{{ rememberedEmail() }}</strong>. It expires in 10 minutes.
@@ -162,6 +171,7 @@ export const browser = {
         }
 
         @case ('reset-complete') {
+          <span class="state-icon"><app-icon name="mail" [size]="24" /></span>
           <h1>Check your email</h1>
           <p class="muted">If <strong>{{ rememberedEmail() }}</strong> has an account, a code is on its way. It expires in 10 minutes.</p>
           <form (submit)="completeReset($event, code, newPassword)" novalidate>
@@ -181,6 +191,7 @@ export const browser = {
         }
 
         @case ('mfa') {
+          <span class="state-icon"><app-icon name="shield" [size]="24" /></span>
           <h1>Two-step verification</h1>
           @if (mfaMethod() === 'push') {
             @switch (pushState()) {
@@ -253,6 +264,7 @@ export const browser = {
         }
 
         @case ('enroll') {
+          <span class="state-icon"><app-icon name="passkey" [size]="24" /></span>
           <h1>Sign in faster next time</h1>
           <p class="muted">
             Add a passkey to use your fingerprint, face or screen lock instead of a password.
@@ -270,6 +282,7 @@ export const browser = {
         }
 
         @case ('enroll-key') {
+          <span class="state-icon"><app-icon name="lock" [size]="24" /></span>
           <h1>Set up your security key</h1>
           <p class="muted">
             This app only accepts a security key (such as a YubiKey) or a passkey that stays on this
@@ -290,6 +303,7 @@ export const browser = {
         }
 
         @case ('enroll-code') {
+          <span class="state-icon"><app-icon name="mail" [size]="24" /></span>
           <h1>Confirm it's you</h1>
           <p class="muted">We emailed a 6-digit code to <strong>{{ sentTo() }}</strong>. Enter it, then follow your device's prompt.</p>
           <form (submit)="confirmAndAddPasskey($event, confirmCode)" novalidate>
@@ -306,7 +320,7 @@ export const browser = {
           </form>
         }
       }
-    </main>
+    </app-frame>
   `,
 })
 export class App {
@@ -374,7 +388,9 @@ export class App {
       });
       if (credential) await this.finishPasskey(credential as PublicKeyCredential);
     } catch (err) {
-      if (!wasCancelled(err)) this.fail(err);
+      // The server's answers are shown. The browser refusing a background request is not: the
+      // person asked for nothing yet, and "Sign in with a passkey" reports it if they try.
+      if (err instanceof LoginError) this.fail(err);
     }
   }
 

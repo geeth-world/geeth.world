@@ -317,6 +317,18 @@ describe('App (sign-in page)', () => {
         expect(webauthn.get.mock.calls[0]![0]!.signal!.aborted).toBe(true);
       });
 
+      it('stays quiet when the browser refuses the background request, and the passkey button still works', async () => {
+        const webauthn = stubWebAuthn({ autofill: true });
+        webauthn.get.mockRejectedValueOnce(new DOMException('The relying party ID is not a registrable domain suffix.', 'SecurityError'));
+        const page = await render({ 'POST /login/passkey/options': ok(REQUEST_OPTIONS) });
+        await vi.waitFor(() => expect(webauthn.get).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await page.fixture.whenStable();
+        expect(page.alert()).toBeNull();
+        await page.click('Sign in with a passkey');
+        expect(webauthn.get).toHaveBeenCalledTimes(2);
+      });
+
       it('shows an error when the autofill request fails for a real reason', async () => {
         stubWebAuthn({ autofill: true });
         const page = await render({ 'POST /login/passkey/options': fail(429, 'too_many_attempts') });
