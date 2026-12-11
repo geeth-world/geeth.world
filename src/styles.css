@@ -117,6 +117,9 @@ p { margin: 0 0 12px; }
 /* A project's password rules, listed under a new-password field. */
 ul.hint.rules { padding-left: 18px; }
 ul.hint.rules li + li { margin-top: 2px; }
+ul.consent { margin: 0 0 18px; padding-left: 18px; font-size: 14px; color: var(--muted); }
+ul.consent li + li { margin-top: 8px; }
+ul.consent strong { color: var(--text); }
 .meta { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 .eyebrow { margin: 0 0 6px; color: var(--accent); font-size: 12px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
 strong { font-weight: 600; }

@@ -7,6 +7,9 @@ type Kind = 'front' | 'back' | 'selfie';
 type DocumentType = 'passport' | 'driver_license' | 'id_card';
 
 interface CaptureInfo {
+  consented: boolean;
+  retention_days: number;
+  consent_version: string;
   account: string;
   document_type: DocumentType | null;
   country: string | null;
@@ -65,6 +68,24 @@ async function shrink(file: File): Promise<string> {
           <span class="state-icon warn"><app-icon name="clock" [size]="24" /></span>
           <h1>This link has expired</h1>
           <p class="muted">Start again from your account page: it shows a new QR code.</p>
+        }
+        @case ('consent') {
+          <span class="state-icon"><app-icon name="id" [size]="24" /></span>
+          <h1>Before you start</h1>
+          <p class="muted">For {{ info()?.account }}. Please read how your ID photos are used.</p>
+          <!-- DRAFT wording for Geeth LLC's counsel to review before launch (docs/identity-verification.md).
+               Whenever this text changes, change ID_CONSENT_VERSION in the auth server (routes/identity.ts). -->
+          <ul class="consent" aria-label="How your ID photos are used">
+            <li><strong>Why.</strong> To confirm who you are. Geeth LLC and your project's administrators compare a photo of your ID document and a selfie, and may then confirm your name and date of birth to the apps you sign in to.</li>
+            <li><strong>Who sees them.</strong> Only authorised administrators of this project, after a second sign-in step. Every time a photo is opened it is recorded in an audit log.</li>
+            <li><strong>How they are stored.</strong> Encrypted. They are not used for anything else.</li>
+            <li><strong>How long.</strong> Photos are deleted automatically {{ info()?.retention_days }} days after you send them. If you never send them, they are deleted within about 90 minutes. The result (verified or not, the name and date of birth that were confirmed) is kept for as long as your account exists.</li>
+            <li><strong>Deleting them sooner.</strong> Deleting your account deletes your photos and the result at once. You can also stop now: close this page and nothing is sent.</li>
+          </ul>
+          @if (error(); as message) {
+            <p class="error" role="alert">{{ message }}</p>
+          }
+          <div class="actions"><button type="button" (click)="accept()" [disabled]="busy()">{{ busy() ? 'Saving…' : 'I understand and agree' }}</button></div>
         }
         @case ('document') {
           <span class="state-icon"><app-icon name="id" [size]="24" /></span>
@@ -129,7 +150,7 @@ async function shrink(file: File): Promise<string> {
 })
 export class VerifyPage {
   private readonly token = new URLSearchParams(window.location.search).get('s') ?? '';
-  protected readonly view = signal<'loading' | 'expired' | 'document' | 'photos' | 'done'>('loading');
+  protected readonly view = signal<'loading' | 'expired' | 'consent' | 'document' | 'photos' | 'done'>('loading');
   protected readonly info = signal<CaptureInfo | null>(null);
   protected readonly required = signal<Kind[]>([]);
   protected readonly taken = signal<Kind[]>([]);
@@ -151,7 +172,9 @@ export class VerifyPage {
       const info = await apiPost<CaptureInfo>('/identity/capture/info', { s: this.token });
       this.info.set(info);
       this.taken.set(info.photos);
-      if (info.required) {
+      if (!info.consented) {
+        this.view.set('consent');
+      } else if (info.required) {
         this.required.set(info.required);
         this.view.set('photos');
       } else {
@@ -160,6 +183,14 @@ export class VerifyPage {
     } catch (err) {
       this.handle(err);
     }
+  }
+
+  protected async accept(): Promise<void> {
+    const version = this.info()?.consent_version;
+    await this.run(async () => {
+      await apiPost('/identity/capture/consent', { s: this.token, version });
+      this.view.set(this.required().length ? 'photos' : 'document');
+    });
   }
 
   protected async chooseDocument(event: Event, type: HTMLSelectElement, country: HTMLInputElement): Promise<void> {

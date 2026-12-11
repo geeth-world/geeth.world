@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { VerifyPage } from './verify';
 import { fail, fakeApi, held, offline, ok } from '../testing/fake-api';
 
-const INFO = { account: 'ada@example.com', document_type: null, country: null, photos: [], required: null };
+const INFO = { consented: true, retention_days: 90, consent_version: 'v1', account: 'ada@example.com', document_type: null, country: null, photos: [], required: null };
 const JPEG = 'jpeg-bytes';
 const JPEG_URL = `data:image/jpeg;base64,${btoa(JPEG)}`;
 
@@ -68,6 +68,19 @@ describe('VerifyPage', () => {
       expect(el.querySelector('h1')!.textContent).toBe('Verify your identity');
       expect(text()).toContain('For ada@example.com.');
       expect([...el.querySelectorAll('option')].map((o) => o.value)).toEqual(['passport', 'driver_license', 'id_card']);
+    });
+
+    it('shows the consent screen first (purpose, who sees, retention, deletion) and takes nothing until it is accepted', async () => {
+      const api = fakeApi({ 'POST /identity/capture/info': ok({ ...INFO, consented: false, retention_days: 30 }), 'POST /identity/capture/consent': ok({ consented: true }) });
+      const { fixture, el, text } = await render();
+      expect(el.querySelector('h1')!.textContent).toBe('Before you start');
+      expect(text()).toContain('deleted automatically 30 days after you send them');
+      expect(text()).toContain('Deleting your account deletes your photos');
+      expect(el.querySelector('#type')).toBeNull();
+      button(el, 'I understand and agree').click();
+      await vi.waitFor(() => expect(el.querySelector('h1')?.textContent).toBe('Verify your identity'));
+      await fixture.whenStable();
+      expect(api.sent('POST /identity/capture/consent')[0]!.body).toEqual({ s: 'link-1', version: 'v1' });
     });
 
     it('picks up where the person left off', async () => {
