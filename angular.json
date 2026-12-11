@@ -69,7 +69,11 @@
         "serve": {
           "builder": "@angular/build:dev-server",
           "options": {
-            "port": 7000
+            "port": 7000,
+            "headers": {
+              "Content-Security-Policy": "frame-ancestors 'none'",
+              "X-Frame-Options": "DENY"
+            }
           },
           "configurations": {
             "production": {
