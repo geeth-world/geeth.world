@@ -1,5 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { solvePow } from './pow';
+import type { MeterRules, PasswordChecker, PasswordCheckResult } from './ui/password-meter';
 import type { CreationOptionsJSON, RequestOptionsJSON } from './webauthn';
 
 /** Set per build configuration in angular.json (`define`). */
@@ -66,10 +67,11 @@ export type LoginOutcome =
   /** The password is older than the project allows: a new one must be chosen before going on. */
   | { passwordExpired: true };
 
-/** The password rules a project sets (shown under password fields; the server checks them). */
-export interface PasswordRulesInfo {
-  minLength: number;
-  maxLength: number;
+/**
+ * The password rules a project sets: each rule (the live checklist under password fields ticks
+ * them off as people type) and the same in plain English. The server checks them all again.
+ */
+export interface PasswordRulesInfo extends MeterRules {
   /** Plain-English lines, e.g. "At least 12 characters.". */
   hints: string[];
 }
@@ -81,6 +83,8 @@ export interface LoginPolicy {
   signupOpen: boolean;
   allowedDomains: string[];
   passwordReset: boolean;
+  /** How long an emailed reset code works, in minutes (the project's policy; 10 by default). */
+  resetCodeMinutes: number;
   passwordRules: PasswordRulesInfo;
   twoStep: { mode: 'off' | 'prompt' | 'required'; setupMethods: ('totp' | 'passkey')[] };
 }
@@ -102,13 +106,53 @@ export function parsePolicy(body: Record<string, unknown>): LoginPolicy {
     signupOpen: signup['open'] === true,
     allowedDomains: strings(signup['allowed_domains']),
     passwordReset: body['password_reset'] !== false,
-    passwordRules: { minLength: num(rules['min_length'], 10), maxLength: num(rules['max_length'], 1024), hints: strings(rules['hints']) },
+    resetCodeMinutes: num(body['password_reset_minutes'], 10),
+    passwordRules: parseRules(rules),
     twoStep: {
       mode: mode === 'off' || mode === 'required' ? mode : 'prompt',
       setupMethods: Array.isArray(twoStep['setup_methods'])
         ? strings(twoStep['setup_methods']).filter((m): m is 'totp' | 'passkey' => m === 'totp' || m === 'passkey')
         : ['totp', 'passkey'],
     },
+  };
+}
+
+/** The rules from `password_rules`; anything missing keeps today's behaviour (length and the email name). */
+export function parseRules(rules: Record<string, unknown>): PasswordRulesInfo {
+  const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+  return {
+    minLength: num(rules['min_length'], 10),
+    maxLength: num(rules['max_length'], 1024),
+    requireUppercase: rules['require_uppercase'] === true,
+    requireLowercase: rules['require_lowercase'] === true,
+    requireNumber: rules['require_number'] === true,
+    requireSymbol: rules['require_symbol'] === true,
+    blockPersonalInfo: rules['block_personal_info'] !== false,
+    blockProjectName: rules['block_project_name'] === true,
+    projectName: typeof rules['project_name'] === 'string' ? rules['project_name'] : null,
+    breachCheck: rules['breach_check'] !== false,
+    historyCount: num(rules['history_count'], 0),
+    expiryDays: typeof rules['expiry_days'] === 'number' ? rules['expiry_days'] : null,
+    hints: Array.isArray(rules['hints']) ? rules['hints'].filter((x): x is string => typeof x === 'string') : [],
+  };
+}
+
+/** Where a password is being chosen, for the server check: a sign-in (sign-up, reset, expired), an invitation, or the account page. */
+export type PasswordContext = { tx: string; email?: string } | { invitation: string } | { tenant: string };
+
+/**
+ * The live checklist's server check (POST /login/password-check): which rules the password breaks
+ * and whether it is known from a data breach. Rate-limited by the server; failures are thrown and
+ * shown as "couldn't check now".
+ */
+export function passwordChecker(context: () => PasswordContext): PasswordChecker {
+  return async (password) => {
+    const body = await apiPost<Record<string, unknown>>('/login/password-check', { ...context(), password });
+    const result: PasswordCheckResult = {
+      failed: Array.isArray(body['failed']) ? body['failed'].filter((x): x is string => typeof x === 'string') : [],
+      breached: typeof body['breached'] === 'boolean' ? body['breached'] : null,
+    };
+    return result;
   };
 }
 

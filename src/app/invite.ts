@@ -2,7 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import {
   acceptInvitation, invitationPolicy, isInvalidInvitation, lookupInvitation, tokenFromHash, type Invitation, type InviteOutcome,
 } from './invite-api';
-import { LoginApi, LoginError, type LoginErrorCode, type LoginPolicy } from './login-api';
+import { LoginApi, LoginError, parseRules, passwordChecker, type LoginErrorCode, type LoginPolicy } from './login-api';
+import { PasswordMeter } from './ui/password-meter';
 import { Frame } from './ui/frame';
 import { Icon } from './ui/icon';
 import { credentialToJSON, passkeysSupported, toCreationOptions, wasCancelled } from './webauthn';
@@ -33,7 +34,7 @@ export const inviteBrowser = {
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Frame, Icon],
+  imports: [Frame, Icon, PasswordMeter],
   template: `
     <app-frame>
       @switch (view()) {
@@ -69,13 +70,10 @@ export const inviteBrowser = {
               <input type="email" name="username" autocomplete="username" [value]="inv.email" hidden readonly />
               <label for="invite-password" [hidden]="!passwordOn()">Choose a password</label>
               <input #password id="invite-password" type="password" name="new-password" autocomplete="new-password"
-                     [attr.minlength]="minLength()" [attr.maxlength]="maxLength()" required autofocus [disabled]="busy()" [hidden]="!passwordOn()" />
+                     [attr.minlength]="minLength()" [attr.maxlength]="maxLength()" required autofocus [disabled]="busy()" [hidden]="!passwordOn()"
+                     aria-describedby="invite-password-rules" />
               @if (passwordOn()) {
-                @if (policy(); as p) {
-                  <ul class="hint rules">@for (h of p.passwordRules.hints; track h) { <li>{{ h }}</li> }</ul>
-                } @else {
-                  <p class="hint">At least 10 characters. A few unrelated words make a strong one.</p>
-                }
+                <div id="invite-password-rules"><app-password-meter [field]="password" [rules]="rules()" [email]="inv.email" [check]="checkPassword" /></div>
               }
               <label for="invite-confirm" [hidden]="!passwordOn()">Type it again</label>
               <input #confirmPassword id="invite-confirm" type="password" name="confirm-password" autocomplete="new-password"
@@ -150,12 +148,16 @@ export class InvitePage {
   /** The project's sign-in policy (methods and password rules); null asks for a password, as before. */
   protected readonly policy = signal<LoginPolicy | null>(null);
   protected readonly passwordOn = computed(() => this.policy()?.methods.password ?? true);
+  protected readonly rules = computed(() => this.policy()?.passwordRules ?? parseRules({}));
   protected readonly minLength = computed(() => this.policy()?.passwordRules.minLength ?? 10);
   protected readonly maxLength = computed(() => this.policy()?.passwordRules.maxLength ?? 1024);
   protected readonly expires = (iso: string) => {
     const date = new Date(iso);
     return Number.isNaN(date.getTime()) ? 'soon' : `on ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
   };
+
+  /** The live checklist's server check, for this invitation. */
+  protected readonly checkPassword = passwordChecker(() => ({ invitation: this.token ?? '' }));
 
   constructor() {
     // The token is a secret: take it out of the address bar (and so out of history and bookmarks).

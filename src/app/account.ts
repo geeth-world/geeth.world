@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
-import { apiCall, apiPost, LoginError, parsePolicy, type LoginPolicy } from './login-api';
+import { apiCall, apiPost, LoginError, parsePolicy, passwordChecker, type LoginPolicy } from './login-api';
+import { PasswordMeter } from './ui/password-meter';
 import { groupedKey } from './qr';
 import { Frame } from './ui/frame';
 import { Icon } from './ui/icon';
@@ -62,7 +63,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Frame, Icon, MyApps, QrCode],
+  imports: [Frame, Icon, MyApps, QrCode, PasswordMeter],
   template: `
     <app-frame layout="page">
       @if (state() === 'loading') {
@@ -141,8 +142,8 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
                   [disabled]="busy()" [hidden]="!ap.password.set" />
                 <label for="next-password">{{ ap.password.set ? 'New password' : 'Password' }}</label>
                 <input #nextPassword id="next-password" type="password" autocomplete="new-password" [attr.minlength]="ap.policy.passwordRules.minLength"
-                  [attr.maxlength]="ap.policy.passwordRules.maxLength" required [disabled]="busy()" />
-                <ul class="hint rules">@for (h of ap.policy.passwordRules.hints; track h) { <li>{{ h }}</li> }</ul>
+                  [attr.maxlength]="ap.policy.passwordRules.maxLength" required [disabled]="busy()" aria-describedby="next-password-rules" />
+                <div id="next-password-rules"><app-password-meter [field]="nextPassword" [rules]="ap.policy.passwordRules" [email]="data.user.email" [check]="checkPassword" /></div>
                 <div class="row"><button type="submit" class="small" [disabled]="busy()">{{ ap.password.set ? 'Change password' : 'Add password' }}</button></div>
               </form>
             </section>
@@ -332,6 +333,8 @@ export class AccountPage {
   /** The project's rules for passwords, and this account's password (null until read, or if the server does not say). */
   protected readonly accountPolicy = signal<AccountPolicy | null>(null);
   protected readonly passwordSaved = signal(false);
+  /** The live checklist's server check, for this account. */
+  protected readonly checkPassword = passwordChecker(() => ({ tenant: this.tenant }));
 
   constructor() {
     void this.load();
@@ -380,6 +383,8 @@ export class AccountPage {
       await apiPost('/account/password', { tenant: this.tenant, ...(hasPassword ? { current_password: current.value } : {}), new_password: next.value });
       current.value = '';
       next.value = '';
+      // Empties the checklist too (it follows the field's input events).
+      next.dispatchEvent(new Event('input'));
       this.passwordSaved.set(true);
       await this.loadPolicy();
       this.overview.set(await apiCall<Overview>(`/account/overview?tenant=${encodeURIComponent(this.tenant)}`));

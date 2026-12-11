@@ -3,14 +3,18 @@ import { Frame } from './ui/frame';
 import { BrandLogo, type Brand } from './ui/brand-logo';
 import { Icon, type IconName } from './ui/icon';
 import { QrCode } from './ui/qr-code';
+import { PasswordMeter } from './ui/password-meter';
 import {
-  federatedStartUrl, LoginApi, LoginError, type FederatedProvider, type LoginErrorCode, type LoginOutcome, type LoginPolicy, type MfaMethod,
+  federatedStartUrl, LoginApi, LoginError, parseRules, passwordChecker, type FederatedProvider, type LoginErrorCode, type LoginOutcome, type LoginPolicy, type MfaMethod,
   type MfaSetup, type SetupKind,
 } from './login-api';
 import { groupedKey } from './qr';
 import {
   autofillSupported, credentialToJSON, passkeysSupported, toCreationOptions, toRequestOptions, wasCancelled,
 } from './webauthn';
+
+/** Today's rules, for a server that does not say (length and the email name). */
+const DEFAULT_RULES = parseRules({});
 
 type View =
   | 'loading'
@@ -87,7 +91,7 @@ export const browser = {
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BrandLogo, Frame, Icon, QrCode],
+  imports: [BrandLogo, Frame, Icon, QrCode, PasswordMeter],
   template: `
     <app-frame>
 
@@ -207,8 +211,9 @@ export const browser = {
             <input type="email" name="username" autocomplete="username" [value]="rememberedEmail()" hidden readonly />
             <label for="expired-password">New password</label>
             <input #expiredPassword id="expired-password" type="password" name="new-password" autocomplete="new-password"
-                   [attr.minlength]="rules().minLength" [attr.maxlength]="rules().maxLength" required autofocus [disabled]="busy()" />
-            <ul class="hint rules">@for (h of ruleHints(); track h) { <li>{{ h }}</li> }</ul>
+                   [attr.minlength]="rules().minLength" [attr.maxlength]="rules().maxLength" required autofocus [disabled]="busy()"
+                   aria-describedby="expired-password-rules" />
+            <div id="expired-password-rules"><app-password-meter [field]="expiredPassword" [rules]="rules()" [email]="rememberedEmail()" [check]="checkPassword" /></div>
             @if (error(); as message) {
               <p class="error" role="alert">{{ message }}</p>
             }
@@ -253,13 +258,10 @@ export const browser = {
                    required autofocus [disabled]="busy()" />
             <label for="signup-password" [hidden]="!passwordOn()">Choose a password</label>
             <input #signupPassword id="signup-password" type="password" name="new-password" autocomplete="new-password"
-                   [attr.minlength]="rules().minLength" [attr.maxlength]="rules().maxLength" required [disabled]="busy()" [hidden]="!passwordOn()" />
+                   [attr.minlength]="rules().minLength" [attr.maxlength]="rules().maxLength" required [disabled]="busy()" [hidden]="!passwordOn()"
+                   aria-describedby="signup-password-rules" />
             @if (passwordOn()) {
-              @if (policy()) {
-                <ul class="hint rules">@for (h of ruleHints(); track h) { <li>{{ h }}</li> }</ul>
-              } @else {
-                <p class="hint">At least 10 characters. A few unrelated words make a strong one.</p>
-              }
+              <div id="signup-password-rules"><app-password-meter [field]="signupPassword" [rules]="rules()" [email]="rememberedEmail()" [check]="checkPassword" /></div>
             } @else {
               <p class="hint">No password needed: you'll sign in with {{ passkeyOn() && emailCodeOn() ? 'a passkey or a code we email you' : emailCodeOn() ? 'a code we email you' : 'a passkey' }}.</p>
             }
@@ -290,19 +292,15 @@ export const browser = {
         @case ('reset-complete') {
           <span class="state-icon"><app-icon name="mail" [size]="24" /></span>
           <h1>Check your email</h1>
-          <p class="muted">If <strong>{{ rememberedEmail() }}</strong> has an account, a code is on its way. It expires in 10 minutes.</p>
+          <p class="muted">If <strong>{{ rememberedEmail() }}</strong> has an account, a code is on its way. It expires in {{ resetMinutes() }} minutes.</p>
           <form (submit)="completeReset($event, code, newPassword)" novalidate>
             <label for="code">Code</label>
             <input #code id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"
                    required autofocus [disabled]="busy()" />
             <label for="new-password">New password</label>
             <input #newPassword id="new-password" type="password" autocomplete="new-password" [attr.minlength]="rules().minLength"
-                   [attr.maxlength]="rules().maxLength" required [disabled]="busy()" />
-            @if (policy()) {
-              <ul class="hint rules">@for (h of ruleHints(); track h) { <li>{{ h }}</li> }</ul>
-            } @else {
-              <p class="hint">At least 10 characters. A few unrelated words make a strong one.</p>
-            }
+                   [attr.maxlength]="rules().maxLength" required [disabled]="busy()" aria-describedby="new-password-rules" />
+            <div id="new-password-rules"><app-password-meter [field]="newPassword" [rules]="rules()" [email]="rememberedEmail()" [check]="checkPassword" /></div>
             @if (error(); as message) {
               <p class="error" role="alert">{{ message }}</p>
             }
@@ -556,7 +554,11 @@ export class App {
   protected readonly emailCodeOn = computed(() => this.policy()?.methods.emailCode ?? false);
   protected readonly resetOn = computed(() => this.passwordOn() && (this.policy()?.passwordReset ?? true));
   protected readonly passkeyButton = computed(() => this.passkeys && this.passkeyOn());
-  protected readonly rules = computed(() => this.policy()?.passwordRules ?? { minLength: 10, maxLength: 1024, hints: [] });
+  protected readonly rules = computed(() => this.policy()?.passwordRules ?? DEFAULT_RULES);
+  /** How long an emailed reset code works (the project's policy). */
+  protected readonly resetMinutes = computed(() => this.policy()?.resetCodeMinutes ?? 10);
+  /** The live checklist's server check, for this sign-in (and the email typed on the page). */
+  protected readonly checkPassword = passwordChecker(() => ({ tx: this.tx ?? '', email: this.rememberedEmail() }));
   protected readonly ruleHints = computed(() => {
     const hints = this.rules().hints;
     return hints.length ? hints : [`At least ${this.rules().minLength} characters.`, 'A few unrelated words make a strong one.'];

@@ -9,6 +9,9 @@ export const ICONS = {
   id: 'M3 5.5h18v13H3zM8.5 12.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5.5 16c.5-1.5 1.6-2.2 3-2.2s2.5.7 3 2.2M14 9.5h4M14 13h4',
   alert: 'M12 3.5l9.5 16.5h-19zM12 10v4.5M12 17.5v.01',
   check: 'M5 12.5l4.5 4.5L19 7.5',
+  /** The password checklist: a rule still to meet, and one broken outright. */
+  dot: 'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
+  cross: 'M7 7l10 10M17 7L7 17',
   mail: 'M3.5 5.5h17v13h-17zM3.5 6.5l8.5 6.5 8.5-6.5',
   lock: 'M7 10.5V7.5a5 5 0 0 1 10 0v3M5.5 10.5h13v10h-13zM12 14.5v2.5',
   arrow: 'M5 12h14M13 6l6 6-6 6',
