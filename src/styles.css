@@ -114,6 +114,9 @@ h2 { margin: 0; font-size: 16px; line-height: 1.35; font-weight: 600; }
 p { margin: 0 0 12px; }
 .muted { margin: 0 0 24px; color: var(--muted); }
 .hint { margin: 2px 0 10px; color: var(--muted); font-size: 13px; }
+/* A project's password rules, listed under a new-password field. */
+ul.hint.rules { padding-left: 18px; }
+ul.hint.rules li + li { margin-top: 2px; }
 .meta { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 .eyebrow { margin: 0 0 6px; color: var(--accent); font-size: 12px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; }
 strong { font-weight: 600; }
@@ -271,6 +274,9 @@ form [hidden] { display: none !important; }
 /* A warning inside a sign-in card, e.g. "two-step verification is not set up". */
 .notice.warn { color: var(--text); background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
 .notice.warn > .icon { color: var(--warn); margin-top: 1px; }
+/* Geeth LLC support signed in as this person: the banner's own button sits at the end. */
+.support-banner { align-items: center; }
+.support-banner > button { margin-left: auto; flex: none; }
 .card .notice { margin: 4px 0 16px; }
 
 .profile { display: flex; align-items: center; gap: 16px; padding: 4px 4px 8px; }

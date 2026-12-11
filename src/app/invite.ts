@@ -1,6 +1,8 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { acceptInvitation, isInvalidInvitation, lookupInvitation, tokenFromHash, type Invitation, type InviteOutcome } from './invite-api';
-import { LoginApi, LoginError, type LoginErrorCode } from './login-api';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  acceptInvitation, invitationPolicy, isInvalidInvitation, lookupInvitation, tokenFromHash, type Invitation, type InviteOutcome,
+} from './invite-api';
+import { LoginApi, LoginError, type LoginErrorCode, type LoginPolicy } from './login-api';
 import { Frame } from './ui/frame';
 import { Icon } from './ui/icon';
 import { credentialToJSON, passkeysSupported, toCreationOptions, wasCancelled } from './webauthn';
@@ -13,6 +15,7 @@ const MESSAGES: Partial<Record<LoginErrorCode, string>> = {
   weak_password: 'Choose a stronger password.',
   passkey_exists: 'This passkey is already saved.',
   login_expired: 'This step timed out. Your account is ready: sign in through any app that uses geeth.world.',
+  invitations_closed: "This project isn't accepting new people right now. Ask the person who invited you.",
   network: "Can't reach geeth.world. Check your connection and try again.",
 };
 const UNKNOWN = 'Something went wrong. Try again.';
@@ -55,21 +58,32 @@ export const inviteBrowser = {
           @if (invitation(); as inv) {
             <p class="eyebrow">Invitation</p>
             <h1>Join {{ inv.tenantName }}</h1>
-            <p class="muted">You've been invited to geeth.world as <strong>{{ inv.email }}</strong>. Choose a password to activate your account.</p>
+            @if (passwordOn()) {
+              <p class="muted">You've been invited to geeth.world as <strong>{{ inv.email }}</strong>. Choose a password to activate your account.</p>
+            } @else {
+              <p class="muted">You've been invited to geeth.world as <strong>{{ inv.email }}</strong>. No password needed: you'll sign in with
+                {{ policy()?.methods?.emailCode ? 'a code we email you' : 'a passkey' }}.</p>
+            }
             <form (submit)="accept($event, password, confirmPassword)" novalidate>
               <!-- Lets password managers save the new password under the right account. -->
               <input type="email" name="username" autocomplete="username" [value]="inv.email" hidden readonly />
-              <label for="invite-password">Choose a password</label>
+              <label for="invite-password" [hidden]="!passwordOn()">Choose a password</label>
               <input #password id="invite-password" type="password" name="new-password" autocomplete="new-password"
-                     minlength="10" maxlength="1024" required autofocus [disabled]="busy()" />
-              <p class="hint">At least 10 characters. A few unrelated words make a strong one.</p>
-              <label for="invite-confirm">Type it again</label>
+                     [attr.minlength]="minLength()" [attr.maxlength]="maxLength()" required autofocus [disabled]="busy()" [hidden]="!passwordOn()" />
+              @if (passwordOn()) {
+                @if (policy(); as p) {
+                  <ul class="hint rules">@for (h of p.passwordRules.hints; track h) { <li>{{ h }}</li> }</ul>
+                } @else {
+                  <p class="hint">At least 10 characters. A few unrelated words make a strong one.</p>
+                }
+              }
+              <label for="invite-confirm" [hidden]="!passwordOn()">Type it again</label>
               <input #confirmPassword id="invite-confirm" type="password" name="confirm-password" autocomplete="new-password"
-                     maxlength="1024" required [disabled]="busy()" />
+                     [attr.maxlength]="maxLength()" required [disabled]="busy()" [hidden]="!passwordOn()" />
               @if (error(); as message) {
                 <p class="error" role="alert">{{ message }}</p>
               }
-              <button type="submit" [disabled]="busy()">{{ busy() ? 'Activating your account…' : 'Create account' }}</button>
+              <button type="submit" [disabled]="busy()">{{ busy() ? 'Activating your account…' : passwordOn() ? 'Create account' : 'Activate my account' }}</button>
             </form>
             <p class="hint">This invitation expires {{ expires(inv.expiresAt) }}.</p>
           }
@@ -111,7 +125,7 @@ export const inviteBrowser = {
         @case ('done') {
           <span class="state-icon ok"><app-icon name="check" [size]="24" /></span>
           <h1>Your account is ready</h1>
-          <p class="muted">Sign in through any app that uses geeth.world with {{ invitation()?.email }} and your new password.</p>
+          <p class="muted">Sign in through any app that uses geeth.world with {{ invitation()?.email }}{{ passwordOn() ? ' and your new password' : '' }}.</p>
         }
         @case ('redirecting') {
           <div class="state"><span class="spinner" aria-hidden="true"></span><p class="muted" role="status">Opening your account…</p></div>
@@ -133,6 +147,11 @@ export class InvitePage {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly sentTo = signal('');
+  /** The project's sign-in policy (methods and password rules); null asks for a password, as before. */
+  protected readonly policy = signal<LoginPolicy | null>(null);
+  protected readonly passwordOn = computed(() => this.policy()?.methods.password ?? true);
+  protected readonly minLength = computed(() => this.policy()?.passwordRules.minLength ?? 10);
+  protected readonly maxLength = computed(() => this.policy()?.passwordRules.maxLength ?? 1024);
   protected readonly expires = (iso: string) => {
     const date = new Date(iso);
     return Number.isNaN(date.getTime()) ? 'soon' : `on ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
@@ -147,7 +166,9 @@ export class InvitePage {
   private async load(): Promise<void> {
     if (!this.token) return this.view.set('invalid');
     try {
-      this.invitation.set(await lookupInvitation(this.token));
+      const [invitation, policy] = await Promise.all([lookupInvitation(this.token), invitationPolicy(this.token)]);
+      this.invitation.set(invitation);
+      this.policy.set(policy);
       this.view.set('form');
     } catch (err) {
       if (isInvalidInvitation(err)) return this.view.set('invalid');
@@ -165,11 +186,12 @@ export class InvitePage {
   protected async accept(event: Event, password: HTMLInputElement, confirm: HTMLInputElement): Promise<void> {
     event.preventDefault();
     if (!this.token) return;
-    if (password.value.length < 10) return this.error.set('Use at least 10 characters.');
-    if (password.value !== confirm.value) return this.error.set("The passwords don't match.");
+    const withPassword = this.passwordOn();
+    if (withPassword && password.value.length < this.minLength()) return this.error.set(`Use at least ${this.minLength()} characters.`);
+    if (withPassword && password.value !== confirm.value) return this.error.set("The passwords don't match.");
     await this.run(async () => {
       try {
-        await this.proceed(await acceptInvitation(this.token!, password.value));
+        await this.proceed(await acceptInvitation(this.token!, withPassword ? password.value : null));
       } catch (err) {
         if (isInvalidInvitation(err)) {
           this.view.set('invalid');

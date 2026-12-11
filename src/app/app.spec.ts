@@ -867,6 +867,9 @@ describe('App (sign-in page)', () => {
         const page = await enrollPage(KEY_ROUTES);
         page.webauthn.create.mockResolvedValue(attestationCredential(['usb'], 'cross-platform'));
         expect(page.heading()).toBe('Set up your security key');
+        expect(page.text()).toContain('needs a security key (such as a YubiKey) or a passkey that stays on this device');
+        expect(page.text()).toContain('You will use it whenever it asks for one.');
+        expect(page.text()).not.toContain('every time you sign in');
         expect(page.text()).not.toContain('Not now');
         await page.click('Add security key');
         expect(page.api.sent('POST /login/passkey/confirm/verify')).toHaveLength(0);

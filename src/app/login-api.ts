@@ -23,6 +23,13 @@ export type LoginErrorCode =
   | 'second_factor_required'
   | 'mfa_setup_required'
   | 'setup_expired'
+  | 'method_disabled'
+  | 'network_not_allowed'
+  | 'passkey_required'
+  | 'reset_disabled'
+  | 'signup_domain_not_allowed'
+  | 'invitations_closed'
+  | 'factor_not_allowed'
   | 'network'
   | 'unknown';
 
@@ -36,7 +43,8 @@ export class LoginError extends Error {
 const KNOWN: readonly LoginErrorCode[] = [
   'login_expired', 'invalid_credentials', 'too_many_attempts', 'passkey_failed', 'passkey_exists', 'invalid_code', 'weak_password',
   'not_signed_in', 'reauth_required', 'not_found', 'security_key_required', 'device_key_required', 'challenge_required', 'signup_disabled',
-  'second_factor_required', 'mfa_setup_required', 'setup_expired',
+  'second_factor_required', 'mfa_setup_required', 'setup_expired', 'method_disabled', 'network_not_allowed', 'passkey_required', 'reset_disabled',
+  'signup_domain_not_allowed', 'invitations_closed', 'factor_not_allowed',
 ];
 
 export type MfaMethod = 'push' | 'totp' | 'recovery' | 'email';
@@ -54,7 +62,55 @@ export type LoginOutcome =
   /** deviceKeyRequired: a security-key-only app, and this account has no key yet; it must be added now. */
   | { enrollToken: string; deviceKeyRequired: boolean; setup?: MfaSetup }
   /** setupRequired and emailHint: nothing is set up, so the emailed code comes first, then `setupRequired`. */
-  | { mfa: MfaMethod[]; setupRequired?: SetupKind; emailHint?: string };
+  | { mfa: MfaMethod[]; setupRequired?: SetupKind; emailHint?: string }
+  /** The password is older than the project allows: a new one must be chosen before going on. */
+  | { passwordExpired: true };
+
+/** The password rules a project sets (shown under password fields; the server checks them). */
+export interface PasswordRulesInfo {
+  minLength: number;
+  maxLength: number;
+  /** Plain-English lines, e.g. "At least 12 characters.". */
+  hints: string[];
+}
+
+/** What the project allows on this page (GET /login/policy): its sign-in methods and rules. */
+export interface LoginPolicy {
+  strategy: 'password' | 'password_two_step' | 'passwordless';
+  methods: { password: boolean; passkey: boolean; emailCode: boolean };
+  signupOpen: boolean;
+  allowedDomains: string[];
+  passwordReset: boolean;
+  passwordRules: PasswordRulesInfo;
+  twoStep: { mode: 'off' | 'prompt' | 'required'; setupMethods: ('totp' | 'passkey')[] };
+}
+
+/** Reads the server's policy; anything missing or odd keeps today's behaviour. */
+export function parsePolicy(body: Record<string, unknown>): LoginPolicy {
+  const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+  const methods = obj(body['methods']);
+  const signup = obj(body['signup']);
+  const rules = obj(body['password_rules']);
+  const twoStep = obj(body['two_step']);
+  const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  const strategy = body['strategy'];
+  const mode = twoStep['mode'];
+  return {
+    strategy: strategy === 'passwordless' || strategy === 'password_two_step' ? strategy : 'password',
+    methods: { password: methods['password'] !== false, passkey: methods['passkey'] !== false, emailCode: methods['email_code'] === true },
+    signupOpen: signup['open'] === true,
+    allowedDomains: strings(signup['allowed_domains']),
+    passwordReset: body['password_reset'] !== false,
+    passwordRules: { minLength: num(rules['min_length'], 10), maxLength: num(rules['max_length'], 1024), hints: strings(rules['hints']) },
+    twoStep: {
+      mode: mode === 'off' || mode === 'required' ? mode : 'prompt',
+      setupMethods: Array.isArray(twoStep['setup_methods'])
+        ? strings(twoStep['setup_methods']).filter((m): m is 'totp' | 'passkey' => m === 'totp' || m === 'passkey')
+        : ['totp', 'passkey'],
+    },
+  };
+}
 
 /** An identity provider offered as “Continue with <name>”. */
 export interface FederatedProvider {
@@ -144,8 +200,9 @@ export class LoginApi {
 
   private outcome(body: {
     redirect_to?: string; enroll_token?: string; enroll_required?: string; mfa_setup?: string;
-    mfa_required?: boolean; methods?: MfaMethod[]; setup_required?: string; email_hint?: string;
+    mfa_required?: boolean; methods?: MfaMethod[]; setup_required?: string; email_hint?: string; password_expired?: boolean;
   }): LoginOutcome {
+    if (body.password_expired === true) return { passwordExpired: true };
     if (body.mfa_required) {
       const setup = body.setup_required === 'two_step' || body.setup_required === 'security_key' ? body.setup_required : null;
       return { mfa: body.methods ?? [], ...(setup ? { setupRequired: setup, emailHint: String(body.email_hint ?? '') } : {}) };
@@ -169,6 +226,34 @@ export class LoginApi {
     };
   }
 
+  /**
+   * The project's sign-in policy for this page: which methods to show and the password rules. Null
+   * when the server does not say (then the page shows everything, as before).
+   */
+  async policy(tx: string): Promise<LoginPolicy | null> {
+    try {
+      return parsePolicy(await this.call<Record<string, unknown>>(`/login/policy?tx=${encodeURIComponent(tx)}`));
+    } catch (err) {
+      if (err instanceof LoginError && err.code === 'login_expired') throw err;
+      return null;
+    }
+  }
+
+  /** Emails a one-time sign-in code (the same answer whether or not the address has an account). */
+  async requestEmailCode(tx: string, email: string): Promise<void> {
+    await this.post('/login/email-code/request', { tx, email });
+  }
+
+  /** Signs in with the emailed code; a second step may follow. */
+  async verifyEmailCode(tx: string, email: string, code: string): Promise<LoginOutcome> {
+    return this.outcome(await this.post('/login/email-code/verify', { tx, email, code }));
+  }
+
+  /** Replaces an expired password (after the old one was accepted) and carries on signing in. */
+  async changeExpiredPassword(tx: string, password: string): Promise<LoginOutcome> {
+    return this.outcome(await this.post('/login/password/change', { tx, password }));
+  }
+
   /** Home-realm discovery: the provider people with this email sign in with, if their domain has one. */
   async discoverRealm(tx: string, email: string): Promise<FederatedProvider | null> {
     const body = await apiPost<{ provider?: unknown }>('/login/federated/discover', { tx, email });
@@ -186,8 +271,10 @@ export class LoginApi {
   }
 
   /** Creates the account with the emailed code and signs it in. */
-  async completeSignup(tx: string, account: { email: string; code: string; password: string; name: string }): Promise<LoginOutcome> {
-    return this.outcome(await this.post('/login/signup/complete', { tx, ...account }));
+  async completeSignup(tx: string, account: { email: string; code: string; password: string | null; name: string }): Promise<LoginOutcome> {
+    const { password, ...rest } = account;
+    // A passwordless project's sign-up sends no password at all.
+    return this.outcome(await this.post('/login/signup/complete', { tx, ...rest, ...(password === null ? {} : { password }) }));
   }
 
   async passwordLogin(tx: string, email: string, password: string): Promise<LoginOutcome> {

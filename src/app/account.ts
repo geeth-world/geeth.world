@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
-import { apiCall, apiPost, LoginError } from './login-api';
+import { apiCall, apiPost, LoginError, parsePolicy, type LoginPolicy } from './login-api';
 import { groupedKey } from './qr';
 import { Frame } from './ui/frame';
 import { Icon } from './ui/icon';
@@ -30,6 +30,8 @@ interface Overview {
   authenticators: { id: string; name: string; paired_at: string; last_used_at: string | null }[];
   sessions: AccountSession[];
   passkeys: AccountPasskey[];
+  /** Set when Geeth LLC support is signed in as this person ("sign in as"): read-only, ends at `ends_at`. */
+  impersonation?: { actor_name: string | null; actor_email: string; ends_at: string } | null;
 }
 
 /** GET /account/identity */
@@ -41,6 +43,12 @@ interface IdentityStatus {
   reason?: string | null;
   document_type?: string | null;
   country?: string | null;
+}
+
+/** GET /account/policy: the project's sign-in policy, and this account's password. */
+interface AccountPolicy {
+  policy: LoginPolicy;
+  password: { set: boolean; changedAt: string | null; expiresAt: string | null };
 }
 
 const DOCUMENTS: Record<string, string> = { passport: 'passport', driver_license: "driver's licence", id_card: 'ID card' };
@@ -74,6 +82,14 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
           </div>
         </header>
 
+        @if (data.impersonation; as imp) {
+          <div class="notice warn support-banner" role="status">
+            <app-icon name="shield" [size]="18" />
+            <span><strong>Geeth LLC support ({{ imp.actor_name || imp.actor_email }}) is signed in as this user.</strong>
+              They can look, not change anything here. This ends by {{ when(imp.ends_at) }}.</span>
+            <button type="button" class="secondary small" (click)="endSupport()" [disabled]="busy()">End now</button>
+          </div>
+        }
         @if (error(); as message) {
           <p class="error banner" role="alert">{{ message }}</p>
         }
@@ -102,6 +118,36 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
             }
           </ul>
         </section>
+
+        @if (accountPolicy(); as ap) {
+          @if (ap.policy.methods.password) {
+            <section class="panel">
+              <header class="panel-head">
+                <span class="tile"><app-icon name="lock" /></span>
+                <div><h2>Password</h2><p class="panel-sub">Used with your email address to sign in.</p></div>
+              </header>
+              @if (passwordSaved()) {
+                <p class="notice ok" role="status"><app-icon name="check" [size]="18" /><span>Password changed. Your other devices were signed out.</span></p>
+              }
+              @if (ap.password.set) {
+                <p class="meta">@if (ap.password.changedAt) { Last changed {{ when(ap.password.changedAt) }}. }@if (ap.password.expiresAt) { Expires {{ when(ap.password.expiresAt) }}. }</p>
+              } @else {
+                <p class="muted">You don't have a password yet. You can add one to sign in with your email and a password.</p>
+              }
+              <form (submit)="changePassword($event, currentPassword, nextPassword)" novalidate>
+                <input type="email" name="username" autocomplete="username" [value]="data.user.email" hidden readonly />
+                <label for="current-password" [hidden]="!ap.password.set">Current password</label>
+                <input #currentPassword id="current-password" type="password" autocomplete="current-password" maxlength="1024" required
+                  [disabled]="busy()" [hidden]="!ap.password.set" />
+                <label for="next-password">{{ ap.password.set ? 'New password' : 'Password' }}</label>
+                <input #nextPassword id="next-password" type="password" autocomplete="new-password" [attr.minlength]="ap.policy.passwordRules.minLength"
+                  [attr.maxlength]="ap.policy.passwordRules.maxLength" required [disabled]="busy()" />
+                <ul class="hint rules">@for (h of ap.policy.passwordRules.hints; track h) { <li>{{ h }}</li> }</ul>
+                <div class="row"><button type="submit" class="small" [disabled]="busy()">{{ ap.password.set ? 'Change password' : 'Add password' }}</button></div>
+              </form>
+            </section>
+          }
+        }
 
         <section class="panel">
           <header class="panel-head">
@@ -283,6 +329,9 @@ export class AccountPage {
   private poll: ReturnType<typeof setInterval> | null = null;
   protected readonly documentLabel = (type: string | null | undefined) => (type ? DOCUMENTS[type] ?? type : 'ID');
   protected readonly grouped = groupedKey;
+  /** The project's rules for passwords, and this account's password (null until read, or if the server does not say). */
+  protected readonly accountPolicy = signal<AccountPolicy | null>(null);
+  protected readonly passwordSaved = signal(false);
 
   constructor() {
     void this.load();
@@ -293,12 +342,48 @@ export class AccountPage {
     try {
       this.overview.set(await apiCall<Overview>(`/account/overview?tenant=${encodeURIComponent(this.tenant)}`));
       this.identity.set(await apiCall<IdentityStatus>(`/account/identity?tenant=${encodeURIComponent(this.tenant)}`));
+      await this.loadPolicy();
       this.state.set('ready');
     } catch (err) {
       if (err instanceof LoginError && err.code === 'not_signed_in') return this.state.set('signed-out');
       this.state.set('ready');
       this.fail(err);
     }
+  }
+
+  /** The password section needs the project's rules; without them it stays hidden (nothing else depends on it). */
+  private async loadPolicy(): Promise<void> {
+    try {
+      const body = await apiCall<Record<string, unknown>>(`/account/policy?tenant=${encodeURIComponent(this.tenant)}`);
+      const password = (body['password'] ?? {}) as Record<string, unknown>;
+      this.accountPolicy.set({
+        policy: parsePolicy(body),
+        password: {
+          set: password['set'] === true,
+          changedAt: typeof password['changed_at'] === 'string' ? password['changed_at'] : null,
+          expiresAt: typeof password['expires_at'] === 'string' ? password['expires_at'] : null,
+        },
+      });
+    } catch {
+      this.accountPolicy.set(null);
+    }
+  }
+
+  /** Changes (or adds) the password: the project's rules apply; other devices are signed out. */
+  protected async changePassword(event: Event, current: HTMLInputElement, next: HTMLInputElement): Promise<void> {
+    event.preventDefault();
+    this.passwordSaved.set(false);
+    const hasPassword = this.accountPolicy()?.password.set ?? true;
+    if (hasPassword && !current.value) return this.error.set('Enter your current password.');
+    if (!next.value) return this.error.set('Choose a new password.');
+    await this.act(async () => {
+      await apiPost('/account/password', { tenant: this.tenant, ...(hasPassword ? { current_password: current.value } : {}), new_password: next.value });
+      current.value = '';
+      next.value = '';
+      this.passwordSaved.set(true);
+      await this.loadPolicy();
+      this.overview.set(await apiCall<Overview>(`/account/overview?tenant=${encodeURIComponent(this.tenant)}`));
+    });
   }
 
   protected async signOut(session: AccountSession): Promise<void> {
@@ -346,6 +431,15 @@ export class AccountPage {
     await this.act(async () => {
       await apiPost('/account/totp/disable', { tenant: this.tenant, code: code.value.trim() });
       await this.load();
+    });
+  }
+
+  /** Geeth LLC support ends its "sign in as" session here (it ends by itself after 15 minutes). */
+  protected async endSupport(): Promise<void> {
+    await this.act(async () => {
+      await apiPost('/account/impersonation/end', { tenant: this.tenant });
+      this.overview.set(null);
+      this.state.set('signed-out');
     });
   }
 

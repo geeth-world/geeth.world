@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Frame } from './ui/frame';
 import { BrandLogo, type Brand } from './ui/brand-logo';
 import { Icon, type IconName } from './ui/icon';
 import { QrCode } from './ui/qr-code';
 import {
-  federatedStartUrl, LoginApi, LoginError, type FederatedProvider, type LoginErrorCode, type LoginOutcome, type MfaMethod, type MfaSetup,
-  type SetupKind,
+  federatedStartUrl, LoginApi, LoginError, type FederatedProvider, type LoginErrorCode, type LoginOutcome, type LoginPolicy, type MfaMethod,
+  type MfaSetup, type SetupKind,
 } from './login-api';
 import { groupedKey } from './qr';
 import {
@@ -19,6 +19,8 @@ type View =
   | 'reset-complete'
   | 'signup'
   | 'signup-complete'
+  | 'email-code'
+  | 'password-expired'
   | 'enroll'
   | 'enroll-code'
   | 'enroll-key'
@@ -49,6 +51,13 @@ const MESSAGES: Record<LoginErrorCode, string> = {
   second_factor_required: 'This app needs two steps. Sign in with your password, then the code we email you.',
   mfa_setup_required: 'Set up an authenticator app or a passkey to continue.',
   setup_expired: 'Setup timed out. Start again.',
+  method_disabled: "That way of signing in isn't available for this app.",
+  network_not_allowed: "This app can only be used from its organization's network. Connect to it (or its VPN), then try again.",
+  passkey_required: 'Use your passkey to sign in to this app.',
+  reset_disabled: "This app doesn't offer password reset. Ask its administrator for help.",
+  signup_domain_not_allowed: "Accounts here can only be created with your organization's email address.",
+  invitations_closed: "This app isn't accepting new people right now.",
+  factor_not_allowed: "This app doesn't accept that kind of second step. Choose another one.",
   network: "Can't reach geeth.world. Check your connection and try again.",
   unknown: 'Something went wrong. Try again.',
 };
@@ -114,19 +123,22 @@ export const browser = {
           <h1>Sign in</h1>
           <p class="muted">to continue to <strong>{{ clientName() }}</strong></p>
 
-          @if (passkeys || providers().length) {
+          @if (passkeyButton() || providers().length) {
             <div class="sign-in-options">
-              @if (passkeys) {
+              @if (passkeyButton()) {
                 <button type="button" class="secondary with-icon" (click)="passkeyLogin()" [disabled]="busy()"><app-icon name="passkey" />Sign in with a passkey</button>
               }
               @for (p of providers(); track p.id) {
                 <button type="button" class="secondary with-icon" (click)="federate(p)" [disabled]="busy()">@if (brandOf(p); as b) {<app-brand-logo [brand]="b" />} @else {<app-icon [name]="providerIcon(p)" />}Continue with {{ p.name }}</button>
               }
             </div>
-            <p class="divider"><span>{{ providers().length ? 'or use your email' : 'or use your password' }}</span></p>
+            @if (passwordOn() || emailCodeOn()) {
+              <p class="divider"><span>{{ providers().length || !passwordOn() ? 'or use your email' : 'or use your password' }}</span></p>
+            }
           }
 
-          <form (submit)="passwordLogin($event, email, password)" novalidate>
+          @if (passwordOn() || emailCodeOn()) {
+          <form (submit)="passwordOn() ? passwordLogin($event, email, password) : requestEmailCode($event, email)" novalidate>
             <label for="email">Email</label>
             <input #email id="email" type="email" name="username" autocomplete="username webauthn"
                    required maxlength="254" autofocus [disabled]="busy()" [value]="rememberedEmail()" (input)="emailChanged(email.value)" />
@@ -134,12 +146,14 @@ export const browser = {
             @if (realm(); as r) {
               <p class="hint realm" role="status">Your organization signs you in with {{ r.name }}.</p>
             }
-            <div class="label-row" [hidden]="!!realm()">
+            <div class="label-row" [hidden]="!!realm() || !passwordOn()">
               <label for="password">Password</label>
-              <button type="button" class="link" (click)="startReset(email.value)" [disabled]="busy()">Forgot password?</button>
+              @if (resetOn()) {
+                <button type="button" class="link" (click)="startReset(email.value)" [disabled]="busy()">Forgot password?</button>
+              }
             </div>
             <input #password id="password" type="password" name="password" autocomplete="current-password"
-                   required maxlength="1024" [disabled]="busy()" [hidden]="!!realm()" />
+                   required maxlength="1024" [disabled]="busy()" [hidden]="!!realm() || !passwordOn()" />
 
             @if (error(); as message) {
               <p class="error" role="alert">{{ message }}</p>
@@ -148,13 +162,57 @@ export const browser = {
             @if (realm(); as r) {
               <button type="submit" class="with-icon" [disabled]="busy()">@if (brandOf(r); as b) {<app-brand-logo [brand]="b" [size]="16" [chip]="true" />} @else {<app-icon [name]="providerIcon(r)" />}Continue with {{ r.name }}</button>
               <button type="button" class="link" (click)="dismissRealm()" [disabled]="busy()">Use a password instead</button>
-            } @else {
+            } @else if (passwordOn()) {
               <button type="submit" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
+              @if (emailCodeOn()) {
+                <button type="button" class="link" (click)="requestEmailCode($event, email)" [disabled]="busy()">Email me a sign-in code instead</button>
+              }
+            } @else {
+              <button type="submit" [disabled]="busy()">{{ busy() ? 'Sending…' : 'Email me a sign-in code' }}</button>
             }
             @if (checkingRobot()) { <p class="hint" role="status">Checking you're not a robot. This takes a moment…</p> }
             @if (signupEnabled()) {
               <p class="switch"><button type="button" class="link" (click)="startSignup(email.value)" [disabled]="busy()">New here? Create an account</button></p>
             }
+          </form>
+          } @else {
+            @if (error(); as message) { <p class="error" role="alert">{{ message }}</p> }
+            @if (signupEnabled()) {
+              <p class="switch"><button type="button" class="link" (click)="startSignup('')" [disabled]="busy()">New here? Create an account</button></p>
+            }
+          }
+        }
+
+        @case ('email-code') {
+          <span class="state-icon"><app-icon name="mail" [size]="24" /></span>
+          <h1>Check your email</h1>
+          <p class="muted">If <strong>{{ rememberedEmail() }}</strong> has an account, we sent it a sign-in code. It expires in 10 minutes.</p>
+          <form (submit)="verifyEmailCode($event, signInCode)" novalidate>
+            <label for="sign-in-code">Code</label>
+            <input #signInCode id="sign-in-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"
+                   required autofocus [disabled]="busy()" />
+            @if (error(); as message) {
+              <p class="error" role="alert">{{ message }}</p>
+            }
+            <button type="submit" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
+            <button type="button" class="link" (click)="backToSignIn()" [disabled]="busy()">Back to sign in</button>
+          </form>
+        }
+
+        @case ('password-expired') {
+          <span class="state-icon warn"><app-icon name="clock" [size]="24" /></span>
+          <h1>Choose a new password</h1>
+          <p class="muted">Your password has expired: <strong>{{ clientName() }}</strong> asks for a new one every {{ expiryText() }}. Choose one you haven't used before.</p>
+          <form (submit)="changeExpiredPassword($event, expiredPassword)" novalidate>
+            <input type="email" name="username" autocomplete="username" [value]="rememberedEmail()" hidden readonly />
+            <label for="expired-password">New password</label>
+            <input #expiredPassword id="expired-password" type="password" name="new-password" autocomplete="new-password"
+                   [attr.minlength]="rules().minLength" [attr.maxlength]="rules().maxLength" required autofocus [disabled]="busy()" />
+            <ul class="hint rules">@for (h of ruleHints(); track h) { <li>{{ h }}</li> }</ul>
+            @if (error(); as message) {
+              <p class="error" role="alert">{{ message }}</p>
+            }
+            <button type="submit" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save and continue' }}</button>
           </form>
         }
 
@@ -193,10 +251,18 @@ export const browser = {
             <label for="signup-code">Code</label>
             <input #signupCode id="signup-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"
                    required autofocus [disabled]="busy()" />
-            <label for="signup-password">Choose a password</label>
+            <label for="signup-password" [hidden]="!passwordOn()">Choose a password</label>
             <input #signupPassword id="signup-password" type="password" name="new-password" autocomplete="new-password"
-                   minlength="10" maxlength="1024" required [disabled]="busy()" />
-            <p class="hint">At least 10 characters. A few unrelated words make a strong one.</p>
+                   [attr.minlength]="rules().minLength" [attr.maxlength]="rules().maxLength" required [disabled]="busy()" [hidden]="!passwordOn()" />
+            @if (passwordOn()) {
+              @if (policy()) {
+                <ul class="hint rules">@for (h of ruleHints(); track h) { <li>{{ h }}</li> }</ul>
+              } @else {
+                <p class="hint">At least 10 characters. A few unrelated words make a strong one.</p>
+              }
+            } @else {
+              <p class="hint">No password needed: you'll sign in with {{ passkeyOn() && emailCodeOn() ? 'a passkey or a code we email you' : emailCodeOn() ? 'a code we email you' : 'a passkey' }}.</p>
+            }
             @if (error(); as message) {
               <p class="error" role="alert">{{ message }}</p>
             }
@@ -230,9 +296,13 @@ export const browser = {
             <input #code id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"
                    required autofocus [disabled]="busy()" />
             <label for="new-password">New password</label>
-            <input #newPassword id="new-password" type="password" autocomplete="new-password" minlength="10"
-                   maxlength="1024" required [disabled]="busy()" />
-            <p class="hint">At least 10 characters. A few unrelated words make a strong one.</p>
+            <input #newPassword id="new-password" type="password" autocomplete="new-password" [attr.minlength]="rules().minLength"
+                   [attr.maxlength]="rules().maxLength" required [disabled]="busy()" />
+            @if (policy()) {
+              <ul class="hint rules">@for (h of ruleHints(); track h) { <li>{{ h }}</li> }</ul>
+            } @else {
+              <p class="hint">At least 10 characters. A few unrelated words make a strong one.</p>
+            }
             @if (error(); as message) {
               <p class="error" role="alert">{{ message }}</p>
             }
@@ -361,8 +431,10 @@ export const browser = {
             <p class="error" role="alert">{{ message }}</p>
           }
           <div class="actions">
-            <button type="button" (click)="startTotpSetup()" [disabled]="busy()"><app-icon name="phone" />Set up an authenticator app</button>
-            @if (passkeys) {
+            @if (setupMethods().includes('totp')) {
+              <button type="button" (click)="startTotpSetup()" [disabled]="busy()"><app-icon name="phone" />Set up an authenticator app</button>
+            }
+            @if (passkeys && setupMethods().includes('passkey')) {
               <button type="button" class="secondary" (click)="startPasskeySetup()" [disabled]="busy()"><app-icon name="passkey" />Add a passkey</button>
             }
             @if (setupMode() === 'offered') {
@@ -415,9 +487,9 @@ export const browser = {
           <span class="state-icon"><app-icon name="lock" [size]="24" /></span>
           <h1>Set up your security key</h1>
           <p class="muted">
-            This app only accepts a security key (such as a YubiKey) or a passkey that stays on this
-            device (Windows Hello, Touch ID, a phone passkey that does not sync). You will use it every
-            time you sign in here.
+            {{ clientName() || 'This app' }} needs a security key (such as a YubiKey) or a passkey that stays on
+            this device (Windows Hello, Touch ID, a phone passkey that does not sync) for this step. You will
+            use it whenever it asks for one.
           </p>
           @if (!passkeys) {
             <p class="error" role="alert">This browser can't create one. Open this page in an up-to-date browser.</p>
@@ -477,6 +549,21 @@ export class App {
   protected readonly rememberedEmail = signal('');
   /** "Create an account" is offered (the server allows self sign-up). */
   protected readonly signupEnabled = signal(false);
+  /** The project's sign-in policy (GET /login/policy); null shows everything, as before. */
+  protected readonly policy = signal<LoginPolicy | null>(null);
+  protected readonly passwordOn = computed(() => this.policy()?.methods.password ?? true);
+  protected readonly passkeyOn = computed(() => this.policy()?.methods.passkey ?? true);
+  protected readonly emailCodeOn = computed(() => this.policy()?.methods.emailCode ?? false);
+  protected readonly resetOn = computed(() => this.passwordOn() && (this.policy()?.passwordReset ?? true));
+  protected readonly passkeyButton = computed(() => this.passkeys && this.passkeyOn());
+  protected readonly rules = computed(() => this.policy()?.passwordRules ?? { minLength: 10, maxLength: 1024, hints: [] });
+  protected readonly ruleHints = computed(() => {
+    const hints = this.rules().hints;
+    return hints.length ? hints : [`At least ${this.rules().minLength} characters.`, 'A few unrelated words make a strong one.'];
+  });
+  /** "90 days", from the rules' expiry line. */
+  protected readonly expiryText = computed(() => /every (\d+ days)/.exec(this.ruleHints().join(' '))?.[1] ?? 'few months');
+  protected readonly setupMethods = computed(() => this.policy()?.twoStep.setupMethods ?? ['totp', 'passkey']);
   /** The name typed on the sign-up form, kept for the second step. */
   protected readonly newName = signal('');
   protected readonly sentTo = signal('');
@@ -523,7 +610,8 @@ export class App {
       return this.view.set('no-transaction');
     }
     try {
-      const info = await this.api.transaction(this.tx);
+      const [info, policy] = await Promise.all([this.api.transaction(this.tx), this.api.policy(this.tx)]);
+      this.policy.set(policy);
       this.clientName.set(info.clientName);
       this.signupEnabled.set(info.signupEnabled);
       this.providers.set(info.providers);
@@ -544,7 +632,7 @@ export class App {
 
   /** Lets the browser suggest saved passkeys in the email field's autofill. */
   private async startAutofill(): Promise<void> {
-    if (!this.tx || !(await autofillSupported())) return;
+    if (!this.tx || !this.passkeyOn() || !(await autofillSupported())) return;
     this.autofill = new AbortController();
     try {
       const options = await this.api.passkeyOptions(this.tx);
@@ -600,6 +688,38 @@ export class App {
       password.value = '';
       password.focus();
     }
+  }
+
+  // ------------------------------------------------------------------ emailed sign-in code
+
+  /** Emails a one-time sign-in code (projects with emailed codes on). */
+  protected async requestEmailCode(event: Event, email: HTMLInputElement): Promise<void> {
+    event.preventDefault();
+    if (!this.tx) return;
+    if (!email.value.trim()) return this.error.set('Enter your email.');
+    this.stopAutofill();
+    this.rememberedEmail.set(email.value.trim());
+    if (await this.run(() => this.api.requestEmailCode(this.tx!, email.value.trim()))) this.view.set('email-code');
+  }
+
+  protected async verifyEmailCode(event: Event, code: HTMLInputElement): Promise<void> {
+    event.preventDefault();
+    if (!this.tx) return;
+    if (!/^\d{6}$/.test(code.value.trim())) return this.error.set('Enter the 6-digit code from the email.');
+    const ok = await this.run(async () => this.proceed(await this.api.verifyEmailCode(this.tx!, this.rememberedEmail(), code.value.trim())));
+    if (!ok) {
+      code.value = '';
+      code.focus();
+    }
+  }
+
+  /** An expired password: the old one was right, so only the new one is asked for, then sign-in goes on. */
+  protected async changeExpiredPassword(event: Event, password: HTMLInputElement): Promise<void> {
+    event.preventDefault();
+    if (!this.tx) return;
+    if (!password.value) return this.error.set('Choose a new password.');
+    const ok = await this.run(async () => this.proceed(await this.api.changeExpiredPassword(this.tx!, password.value)));
+    if (!ok) password.focus();
   }
 
   // ------------------------------------------------------------------ identity providers
@@ -716,9 +836,9 @@ export class App {
     event.preventDefault();
     if (!this.tx) return;
     if (!/^\d{6}$/.test(code.value.trim())) return this.error.set('Enter the 6-digit code from the email.');
-    if (!password.value) return this.error.set('Choose a password.');
+    if (this.passwordOn() && !password.value) return this.error.set('Choose a password.');
     const ok = await this.run(async () => this.proceed(await this.api.completeSignup(this.tx!, {
-      email: this.rememberedEmail(), code: code.value.trim(), password: password.value, name: this.newName(),
+      email: this.rememberedEmail(), code: code.value.trim(), password: this.passwordOn() ? password.value : null, name: this.newName(),
     })));
     if (!ok) password.focus();
   }
@@ -782,6 +902,10 @@ export class App {
 
   private async proceed(outcome: LoginOutcome): Promise<void> {
     if ('redirectTo' in outcome) return this.leave(outcome.redirectTo);
+    if ('passwordExpired' in outcome) {
+      this.error.set(null);
+      return this.view.set('password-expired');
+    }
     if ('mfa' in outcome) {
       this.mfaMethods.set(outcome.mfa);
       this.mfaMethod.set(outcome.mfa[0] ?? 'email');

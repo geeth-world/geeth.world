@@ -87,6 +87,7 @@ describe('AccountPage', () => {
       expect(api.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
         'GET /account/overview?tenant=art%20studio',
         'GET /account/identity?tenant=art%20studio',
+        'GET /account/policy?tenant=art%20studio',
         'GET /account/apps?tenant=art%20studio',
       ]);
       expect(api.requests[0]!.init.credentials).toBe('include');
@@ -196,7 +197,46 @@ describe('AccountPage', () => {
       stubConfirm(false);
       const { el, api, click } = await render();
       await click('Sign out', items(el)[1]!);
-      expect(api.requests).toHaveLength(3);
+      expect(api.requests).toHaveLength(4); // overview, identity, policy, apps: nothing more
+    });
+  });
+
+  describe('when Geeth LLC support is signed in as this person', () => {
+    const imp = { actor_name: 'Sam Support', actor_email: 'sam@geeth.world', ends_at: '2026-12-10T10:15:00Z' };
+
+    it('says so at the top, with who and until when', async () => {
+      const { el, text } = await render({ 'GET /account/overview': ok(overview({ impersonation: imp })) });
+      const banner = el.querySelector('.support-banner')!;
+      expect(banner.getAttribute('role')).toBe('status');
+      expect(text()).toContain('Geeth LLC support (Sam Support) is signed in as this user.');
+      expect(text()).toContain(`This ends by ${when(imp.ends_at)}.`);
+    });
+
+    it('names support by email when there is no name', async () => {
+      const { text } = await render({ 'GET /account/overview': ok(overview({ impersonation: { ...imp, actor_name: null } })) });
+      expect(text()).toContain('Geeth LLC support (sam@geeth.world) is signed in as this user.');
+    });
+
+    it('ends the session from the banner', async () => {
+      const { api, text, click } = await render({ 'GET /account/overview': ok(overview({ impersonation: imp })), 'POST /account/impersonation/end': ok({ ok: true }) });
+      await click('End now');
+      expect(api.sent('POST /account/impersonation/end')[0]!.body).toEqual({ tenant: 'acme' });
+      expect(text()).toContain("You're not signed in here.");
+    });
+
+    it('shows no banner for the person themself', async () => {
+      const { el } = await render({ 'GET /account/overview': ok(overview({ impersonation: null })) });
+      expect(el.querySelector('.support-banner')).toBeNull();
+    });
+
+    it("shows the server's refusal when a change is tried", async () => {
+      stubConfirm(true);
+      const { el, text, click } = await render({
+        'GET /account/overview': ok(overview({ impersonation: imp })),
+        'POST /account/sessions/revoke': fail(403, 'access_denied', { error_description: 'Geeth LLC support is signed in as this person and cannot change their account.' }),
+      });
+      await click('Sign out', items(el)[1]!);
+      expect(text()).toContain('Geeth LLC support is signed in as this person and cannot change their account.');
     });
   });
 
