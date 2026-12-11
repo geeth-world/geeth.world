@@ -412,6 +412,45 @@ describe('App (sign-in page)', () => {
       expect(page.assign).not.toHaveBeenCalled();
     });
 
+    it('goes straight to the code step with "I already have a code", sending nothing, with the email to check', async () => {
+      const page = await resetPage({ 'POST /login/password-reset/complete': back() });
+      await page.click('I already have a code');
+      expect(page.api.sent('POST /login/password-reset/request')).toHaveLength(0);
+      expect(page.heading()).toBe('Enter your code');
+      expect(page.text()).not.toContain('a code is on its way');
+      expect(page.input('#reset-code-email').value).toBe('ada@example.com');
+
+      page.fill({ '#reset-code-email': ' grace@example.com ', '#code': '654321', '#new-password': 'a much better password' });
+      await page.click('Set password and sign in');
+      expect(page.api.sent('POST /login/password-reset/complete')[0]!.body).toEqual({
+        tx: 'tx1', email: 'grace@example.com', code: '654321', password: 'a much better password',
+      });
+      expect(page.assign).toHaveBeenCalledWith(BACK);
+    });
+
+    it('asks for the email on the code step when none was typed', async () => {
+      const page = await render();
+      await page.click('Forgot password?');
+      await page.click('I already have a code');
+      expect(page.input('#reset-code-email').value).toBe('');
+      page.fill({ '#code': '654321', '#new-password': 'a much better password' });
+      await page.click('Set password and sign in');
+      expect(page.alert()).toBe('Enter your email.');
+      expect(page.api.sent('POST /login/password-reset/complete')).toHaveLength(0);
+    });
+
+    it('can still send a code from the "I already have a code" step, to the email typed there', async () => {
+      const page = await resetPage({ 'POST /login/password-reset/request': ok() });
+      await page.click('I already have a code');
+      page.fill({ '#reset-code-email': 'grace@example.com' });
+      await page.click('Send a new code');
+      expect(page.heading()).toBe('Reset your password');
+      expect(page.input('#reset-email').value).toBe('grace@example.com');
+      await page.click('Send code');
+      expect(page.heading()).toBe('Check your email');
+      expect(page.el.querySelector('#reset-code-email')).toBeNull();
+    });
+
     it('can send a new code, and go back to sign in', async () => {
       const page = await resetPage({ 'POST /login/password-reset/request': ok() });
       await page.click('Send code');

@@ -180,6 +180,12 @@ export function federatedStartUrl(tx: string, providerId: string, loginHint?: st
   return `${API_ORIGIN}/login/federated/start?${params}`;
 }
 
+/** The days "Keep me signed in" lasts, from the transaction (null: the app does not offer it). */
+function keepDays(value: unknown): number | null {
+  const days = (value as { days?: unknown } | null)?.days;
+  return typeof days === 'number' && Number.isInteger(days) && days >= 1 && days <= 90 ? days : null;
+}
+
 function safeRedirect(value: unknown): string {
   const url = new URL(String(value));
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new LoginError('unknown');
@@ -262,12 +268,18 @@ export class LoginApi {
    * What to show: the app's name, whether "Create an account" is offered, whether the app
    * asked to open on the sign-up form (prompt=create), and the identity providers to offer.
    */
-  async transaction(tx: string): Promise<{ clientName: string; signupEnabled: boolean; signup: boolean; providers: FederatedProvider[] }> {
-    const body = await this.call<{ client_name: string; signup_enabled?: boolean; signup?: boolean; providers?: unknown }>(
+  async transaction(tx: string): Promise<{ clientName: string; signupEnabled: boolean; signup: boolean; providers: FederatedProvider[]; keepSignedInDays: number | null }> {
+    const body = await this.call<{ client_name: string; signup_enabled?: boolean; signup?: boolean; providers?: unknown; keep_signed_in?: unknown }>(
       `/login/transaction?tx=${encodeURIComponent(tx)}`);
     return {
       clientName: body.client_name, signupEnabled: body.signup_enabled === true, signup: body.signup === true, providers: providerList(body.providers),
+      keepSignedInDays: keepDays(body.keep_signed_in),
     };
+  }
+
+  /** "Keep me signed in" for this sign-in (only when the app offers it); sent before the first step. */
+  async keepSignedIn(tx: string, keep: boolean): Promise<void> {
+    await this.post('/login/keep-signed-in', { tx, keep });
   }
 
   /**

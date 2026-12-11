@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { Frame } from './ui/frame';
 import { BrandLogo, type Brand } from './ui/brand-logo';
 import { Icon, type IconName } from './ui/icon';
@@ -159,6 +159,14 @@ export const browser = {
             <input #password id="password" type="password" name="password" autocomplete="current-password"
                    required maxlength="1024" [disabled]="busy()" [hidden]="!!realm() || !passwordOn()" />
 
+            @if (keepDays(); as days) {
+              <label class="check keep-signed-in">
+                <input type="checkbox" [checked]="keepChecked()" (change)="setKeep($any($event.target).checked)" [disabled]="busy()" />
+                <span>Keep me signed in for {{ days }} {{ days === 1 ? 'day' : 'days' }}</span>
+              </label>
+              <p class="hint keep-hint" id="keep-hint">{{ keepChecked() ? "On a shared computer, leave this off." : "Off: you're signed out when you close the browser." }}</p>
+            }
+
             @if (error(); as message) {
               <p class="error" role="alert">{{ message }}</p>
             }
@@ -180,6 +188,12 @@ export const browser = {
             }
           </form>
           } @else {
+            @if (keepDays(); as days) {
+              <label class="check keep-signed-in">
+                <input type="checkbox" [checked]="keepChecked()" (change)="setKeep($any($event.target).checked)" [disabled]="busy()" />
+                <span>Keep me signed in for {{ days }} {{ days === 1 ? 'day' : 'days' }}</span>
+              </label>
+            }
             @if (error(); as message) { <p class="error" role="alert">{{ message }}</p> }
             @if (signupEnabled()) {
               <p class="switch"><button type="button" class="link" (click)="startSignup('')" [disabled]="busy()">New here? Create an account</button></p>
@@ -285,15 +299,26 @@ export const browser = {
             }
             <button type="submit" [disabled]="busy()">{{ busy() ? 'Sending…' : 'Send code' }}</button>
             @if (checkingRobot()) { <p class="hint" role="status">Checking you're not a robot. This takes a moment…</p> }
+            <button type="button" class="link" (click)="haveResetCode(resetEmail.value)" [disabled]="busy()">I already have a code</button>
             <button type="button" class="link" (click)="backToSignIn()" [disabled]="busy()">Back to sign in</button>
           </form>
         }
 
         @case ('reset-complete') {
           <span class="state-icon"><app-icon name="mail" [size]="24" /></span>
-          <h1>Check your email</h1>
-          <p class="muted">If <strong>{{ rememberedEmail() }}</strong> has an account, a code is on its way. It expires in {{ resetMinutes() }} minutes.</p>
+          @if (resetHaveCode()) {
+            <h1>Enter your code</h1>
+            <p class="muted">Use the 6-digit code from your password reset email. It works for {{ resetMinutes() }} minutes after it was sent.</p>
+          } @else {
+            <h1>Check your email</h1>
+            <p class="muted">If <strong>{{ rememberedEmail() }}</strong> has an account, a code is on its way. It expires in {{ resetMinutes() }} minutes.</p>
+          }
           <form (submit)="completeReset($event, code, newPassword)" novalidate>
+            @if (resetHaveCode()) {
+              <label for="reset-code-email">Email</label>
+              <input #resetCodeEmail id="reset-code-email" type="email" autocomplete="username" required maxlength="254"
+                     [disabled]="busy()" [value]="rememberedEmail()" (input)="rememberedEmail.set(resetCodeEmail.value)" />
+            }
             <label for="code">Code</label>
             <input #code id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"
                    required autofocus [disabled]="busy()" />
@@ -305,7 +330,7 @@ export const browser = {
               <p class="error" role="alert">{{ message }}</p>
             }
             <button type="submit" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Set password and sign in' }}</button>
-            <button type="button" class="link" (click)="startReset(rememberedEmail())" [disabled]="busy()">Send a new code</button>
+            <button type="button" class="link" (click)="startReset(resetCodeEmailValue())" [disabled]="busy()">Send a new code</button>
           </form>
         }
 
@@ -542,6 +567,11 @@ export class App {
   protected readonly messages = MESSAGES;
   protected readonly view = signal<View>('loading');
   protected readonly clientName = signal('');
+  /** "Keep me signed in for N days": N when the app offers it, else null (no box). */
+  protected readonly keepDays = signal<number | null>(null);
+  protected readonly keepChecked = signal(false);
+  /** The box's last state on its way to the server; every first step waits for it. */
+  private keepSaved: Promise<unknown> = Promise.resolve();
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly rememberedEmail = signal('');
@@ -557,6 +587,9 @@ export class App {
   protected readonly rules = computed(() => this.policy()?.passwordRules ?? DEFAULT_RULES);
   /** How long an emailed reset code works (the project's policy). */
   protected readonly resetMinutes = computed(() => this.policy()?.resetCodeMinutes ?? 10);
+  /** "I already have a code": the code step was opened without sending one, so it asks for the email too. */
+  protected readonly resetHaveCode = signal(false);
+  private readonly resetCodeEmail = viewChild<ElementRef<HTMLInputElement>>('resetCodeEmail');
   /** The live checklist's server check, for this sign-in (and the email typed on the page). */
   protected readonly checkPassword = passwordChecker(() => ({ tx: this.tx ?? '', email: this.rememberedEmail() }));
   protected readonly ruleHints = computed(() => {
@@ -615,6 +648,7 @@ export class App {
       const [info, policy] = await Promise.all([this.api.transaction(this.tx), this.api.policy(this.tx)]);
       this.policy.set(policy);
       this.clientName.set(info.clientName);
+      this.keepDays.set(info.keepSignedInDays);
       this.signupEnabled.set(info.signupEnabled);
       this.providers.set(info.providers);
       if (federated) return await this.finishFederated();
@@ -744,7 +778,15 @@ export class App {
     this.view.set('federating');
     // The realm's own button carries the email that found it, too.
     const hint = loginHint ?? (this.realm()?.id === p.id ? this.realmEmail : undefined);
-    browser.assign(federatedStartUrl(this.tx, p.id, hint || undefined));
+    const tx = this.tx;
+    void this.keepSaved.then(() => browser.assign(federatedStartUrl(tx, p.id, hint || undefined)));
+  }
+
+  /** The "Keep me signed in" box: its state goes to the auth server at once (the next step waits for it). */
+  protected setKeep(checked: boolean): void {
+    this.keepChecked.set(checked);
+    if (!this.tx) return;
+    this.keepSaved = this.api.keepSignedIn(this.tx, checked).catch(() => undefined);
   }
 
   /** Back from the provider: finish the first step here, so a second step or the app comes next. */
@@ -805,12 +847,34 @@ export class App {
     if (!this.tx) return;
     if (!email.value.trim()) return this.error.set('Enter your email.');
     this.rememberedEmail.set(email.value.trim());
-    if (await this.run(() => this.api.requestPasswordReset(this.tx!, email.value.trim()))) this.view.set('reset-complete');
+    if (await this.run(() => this.api.requestPasswordReset(this.tx!, email.value.trim()))) {
+      this.resetHaveCode.set(false);
+      this.view.set('reset-complete');
+    }
+  }
+
+  /**
+   * "I already have a code": straight to the code and new password, without sending another code
+   * (codes are keyed by project and email, so one from an earlier visit still works). The email
+   * typed so far comes along, and the step asks for it.
+   */
+  protected haveResetCode(email: string): void {
+    this.rememberedEmail.set(email.trim());
+    this.error.set(null);
+    this.resetHaveCode.set(true);
+    this.view.set('reset-complete');
+  }
+
+  /** The email on the code step: as typed there when it asks for it, else the one the code went to. */
+  protected resetCodeEmailValue(): string {
+    return this.resetCodeEmail()?.nativeElement.value.trim() ?? this.rememberedEmail();
   }
 
   protected async completeReset(event: Event, code: HTMLInputElement, password: HTMLInputElement): Promise<void> {
     event.preventDefault();
     if (!this.tx) return;
+    this.rememberedEmail.set(this.resetCodeEmailValue());
+    if (!this.rememberedEmail()) return this.error.set('Enter your email.');
     if (!/^\d{6}$/.test(code.value.trim())) return this.error.set('Enter the 6-digit code from the email.');
     await this.run(async () =>
       this.proceed(await this.api.completePasswordReset(this.tx!, this.rememberedEmail(), code.value.trim(), password.value)));
@@ -1039,6 +1103,7 @@ export class App {
     this.busy.set(true);
     this.error.set(null);
     try {
+      await this.keepSaved;
       await action();
       return true;
     } catch (err) {

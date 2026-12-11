@@ -2,7 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AccountPage } from './account';
 import { encodeQr } from './qr';
-import { fail, fakeApi, held, offline, ok } from '../testing/fake-api';
+import { browser } from './apps-api';
+import { API_ORIGIN, fail, fakeApi, held, offline, ok } from '../testing/fake-api';
 
 const SESSIONS = [
   { id: 's1', current: true, device: 'Chrome on Windows', ip: '203.0.113.7', signed_in_at: '2026-12-01T10:00:00Z', last_active_at: '2026-12-04T09:30:00Z', strong: true },
@@ -184,13 +185,35 @@ describe('AccountPage', () => {
       expect(items(el)).toHaveLength(1);
     });
 
-    it('shows the signed-out page after signing out of this device', async () => {
+    it('signs out of this device and its apps, then shows the signed-out page', async () => {
       const confirm = stubConfirm(true);
-      const { el, text, api, click } = await render({ 'POST /account/sessions/revoke': ok() });
+      const { el, text, api, click } = await render({ 'POST /account/sign-out': ok({ signed_out: true, next: null }) });
       await click('Sign out', items(el)[0]!);
       expect(confirm).toHaveBeenCalledWith('Sign out of this device?');
+      expect(api.sent('POST /account/sign-out')[0]!.body).toEqual({ tenant: 'acme' });
+      expect(api.sent('POST /account/sessions/revoke')).toHaveLength(0);
       expect(text()).toContain("You're not signed in here.");
       expect(api.sent('GET /account/overview')).toHaveLength(1);
+    });
+
+    it("goes to the auth server's page that signs the apps out in the browser", async () => {
+      stubConfirm(true);
+      const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+      onTestFinished(() => assign.mockRestore());
+      const page = `${API_ORIGIN}/logout/apps?plan=p1`;
+      const { el, click } = await render({ 'POST /account/sign-out': ok({ signed_out: true, next: page }) });
+      await click('Sign out', items(el)[0]!);
+      expect(assign).toHaveBeenCalledWith(page);
+    });
+
+    it('never follows a sign-out page on another site', async () => {
+      stubConfirm(true);
+      const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+      onTestFinished(() => assign.mockRestore());
+      const { el, text, click } = await render({ 'POST /account/sign-out': ok({ signed_out: true, next: 'https://evil.example/logout' }) });
+      await click('Sign out', items(el)[0]!);
+      expect(assign).not.toHaveBeenCalled();
+      expect(text()).toContain("You're not signed in here.");
     });
 
     it('does nothing when the question is cancelled', async () => {
@@ -592,12 +615,99 @@ describe('AccountPage', () => {
     });
   });
 
+  describe('deleting the account', () => {
+    /** Opens the confirmation (if it is not open yet) and types into it, as a person would. */
+    async function typeConfirmation(page: Awaited<ReturnType<typeof render>>, value: string) {
+      if (!page.el.querySelector('#delete-confirm')) await page.click('Delete account…');
+      const input = page.el.querySelector<HTMLInputElement>('#delete-confirm')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await page.fixture.whenStable();
+      return input;
+    }
+
+    it('sits at the bottom of the page with a plain warning', async () => {
+      const { el, text } = await render();
+      const panels = [...el.querySelectorAll('section.panel')];
+      expect(panels.at(-1)!.classList).toContain('danger-zone');
+      expect(text()).toContain("Deleting your account can't be undone.");
+      expect(el.querySelector('#delete-confirm')).toBeNull();
+    });
+
+    it('keeps the delete button off until the email is typed exactly', async () => {
+      const page = await render();
+      await typeConfirmation(page, 'ada@example');
+      expect(button(page.el, 'Delete my account').disabled).toBe(true);
+      await typeConfirmation(page, ' ADA@example.com ');
+      expect(button(page.el, 'Delete my account').disabled).toBe(false);
+      expect(page.text()).toContain('Type ada@example.com to confirm');
+      expect(page.text()).toContain("It can't be undone");
+    });
+
+    it('deletes the account, then shows that it is gone', async () => {
+      const page = await render({ 'POST /account/delete': ok({ deleted: true }) });
+      await typeConfirmation(page, 'ada@example.com');
+      await page.click('Delete my account');
+      expect(page.api.sent('POST /account/delete')[0]!.body).toEqual({ tenant: 'acme', confirm_email: 'ada@example.com' });
+      expect(page.text()).toContain('Your account was deleted');
+      expect(page.text()).toContain('signed out everywhere');
+      expect(page.el.querySelector('.profile')).toBeNull();
+      expect(page.api.sent('GET /account/overview')).toHaveLength(1);
+    });
+
+    it('sends nothing when the form is submitted before the email matches', async () => {
+      const page = await render();
+      await typeConfirmation(page, 'someone@else.com');
+      page.el.querySelector<HTMLFormElement>('section.danger-zone form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await page.fixture.whenStable();
+      expect(page.api.sent('POST /account/delete')).toHaveLength(0);
+      expect(page.el.querySelector('[role="alert"]')!.textContent).toBe('Type your email address exactly to confirm.');
+    });
+
+    it("shows the server's reason when the account can't be deleted yet", async () => {
+      const reason = 'You are the only Super admin of Acme. In the admin console, hand it over to someone else or delete it, then try again.';
+      const page = await render({ 'POST /account/delete': fail(409, 'last_owner', { error_description: reason }) });
+      await typeConfirmation(page, 'ada@example.com');
+      await page.click('Delete my account');
+      expect(page.el.querySelector('[role="alert"]')!.textContent).toBe(reason);
+      expect(page.text()).toContain('Your account');
+      expect(page.el.querySelector('#delete-confirm')).not.toBeNull();
+    });
+
+    it('asks for a fresh sign-in when the last one is too old', async () => {
+      const page = await render({
+        'POST /account/delete': fail(403, 'reauth_required', { error_description: 'For your security, sign out and sign in again, then make this change.' }),
+      });
+      await typeConfirmation(page, 'ada@example.com');
+      await page.click('Delete my account');
+      expect(page.text()).toContain('sign out and sign in again');
+      expect(page.text()).not.toContain('Your account was deleted');
+    });
+
+    it('closes the confirmation on cancel and forgets what was typed', async () => {
+      const page = await render();
+      await typeConfirmation(page, 'ada@example.com');
+      await page.click('Cancel', page.el.querySelector('section.danger-zone')!);
+      expect(page.el.querySelector('#delete-confirm')).toBeNull();
+      await page.click('Delete account…');
+      expect(page.el.querySelector<HTMLInputElement>('#delete-confirm')!.value).toBe('');
+      expect(button(page.el, 'Delete my account').disabled).toBe(true);
+    });
+
+    it('is not offered while Geeth LLC support is signed in as this person', async () => {
+      const imp = { actor_name: 'Sam Support', actor_email: 'sam@geeth.world', ends_at: '2026-12-10T10:15:00Z' };
+      const { el } = await render({ 'GET /account/overview': ok(overview({ impersonation: imp })) });
+      expect(el.querySelector('section.danger-zone')).toBeNull();
+    });
+  });
+
   describe('actions', () => {
     it('disables every button while one action runs', async () => {
       const reply = held(ok(TOTP_SETUP));
       const { fixture, el, click } = await render({ 'POST /account/totp/setup': reply.route });
       await click('Set up an authenticator app');
-      const buttons = [...el.querySelectorAll('button')];
+      // The account's own buttons; My apps (filters, favourites) works on its own.
+      const buttons = [...el.querySelectorAll('button')].filter((b) => !b.closest('app-my-apps'));
       expect(buttons.length).toBeGreaterThan(3);
       expect(buttons.every((b) => b.disabled)).toBe(true);
       reply.release();

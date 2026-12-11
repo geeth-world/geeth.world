@@ -6,6 +6,7 @@ import { Frame } from './ui/frame';
 import { Icon } from './ui/icon';
 import { QrCode } from './ui/qr-code';
 import { MyApps } from './my-apps';
+import { browser, signOutOfApps } from './apps-api';
 
 interface AccountSession {
   id: string;
@@ -73,6 +74,12 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
           <span class="state-icon"><app-icon name="lock" [size]="24" /></span>
           <h1>Your account</h1>
           <p class="muted">You're not signed in here. Sign in through any app that uses geeth.world, then come back.</p>
+        </section>
+      } @else if (state() === 'deleted') {
+        <section class="panel narrow">
+          <span class="state-icon"><app-icon name="check" [size]="24" /></span>
+          <h1>Your account was deleted</h1>
+          <p class="muted">Your account and everything stored with it are gone, and you were signed out everywhere. You can close this page.</p>
         </section>
       } @else if (overview(); as data) {
         <header class="profile">
@@ -295,6 +302,33 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
         </section>
 
         <p class="hint center"><app-icon name="alert" [size]="16" />Don't recognize a device or passkey? Remove it and reset your password.</p>
+
+        @if (!data.impersonation) {
+          <section class="panel danger-zone" aria-labelledby="delete-account-title">
+            <header class="panel-head">
+              <span class="tile"><app-icon name="alert" /></span>
+              <div><h2 id="delete-account-title">Delete account</h2><p class="panel-sub">Remove your account and everything stored with it, for good.</p></div>
+            </header>
+            @if (deleteOpen()) {
+              <p>This deletes your sign-in details, passkeys, paired phones, ID photos, app access and devices. Every app signs you out.
+                It can't be undone: to come back you would need a new account.</p>
+              <form (submit)="deleteAccount($event, deleteConfirm, data.user.email)" novalidate>
+                <label for="delete-confirm">Type <strong>{{ data.user.email }}</strong> to confirm</label>
+                <input #deleteConfirm id="delete-confirm" type="email" autocomplete="off" spellcheck="false" maxlength="254"
+                  [disabled]="busy()" (input)="deleteText.set(deleteConfirm.value)" />
+                <div class="row">
+                  <button type="submit" class="danger small" [disabled]="busy() || !confirmsEmail(data.user.email)">Delete my account</button>
+                  <button type="button" class="secondary small" (click)="cancelDelete()" [disabled]="busy()">Cancel</button>
+                </div>
+              </form>
+            } @else {
+              <div class="row spread">
+                <p class="muted">Deleting your account can't be undone. Apps you used with it will no longer know you.</p>
+                <button type="button" class="secondary small" (click)="deleteOpen.set(true)" [disabled]="busy()">Delete account…</button>
+              </div>
+            }
+          </section>
+        }
       } @else {
         <section class="panel narrow">
           <h1>Your account</h1>
@@ -310,7 +344,8 @@ export class AccountPage {
   protected readonly tenant = new URLSearchParams(window.location.search).get('tenant') ?? '';
   /** Just activated from an invitation (?welcome=1): a word of welcome and a nudge towards two-step verification. */
   protected readonly welcome = new URLSearchParams(window.location.search).get('welcome') === '1';
-  protected readonly state = signal<'loading' | 'ready' | 'signed-out'>('loading');
+  /** 'deleted': the person deleted their account here; nothing is left to show. */
+  protected readonly state = signal<'loading' | 'ready' | 'signed-out' | 'deleted'>('loading');
   protected readonly overview = signal<Overview | null>(null);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -335,6 +370,11 @@ export class AccountPage {
   protected readonly passwordSaved = signal(false);
   /** The live checklist's server check, for this account. */
   protected readonly checkPassword = passwordChecker(() => ({ tenant: this.tenant }));
+  /** Delete account: the typed confirmation is open, and what has been typed so far. */
+  protected readonly deleteOpen = signal(false);
+  protected readonly deleteText = signal('');
+  /** The delete button waits until the email is typed exactly (case and spaces aside), as the server checks. */
+  protected readonly confirmsEmail = (email: string) => this.deleteText().trim().toLowerCase() === email.trim().toLowerCase();
 
   constructor() {
     void this.load();
@@ -395,8 +435,14 @@ export class AccountPage {
     const question = session.current ? 'Sign out of this device?' : `Sign out of ${session.device}? Every app on it will be signed out.`;
     if (!confirm(question)) return;
     await this.act(async () => {
+      if (session.current) {
+        // Ends the session here and in every app used with it: apps that sign out in the browser
+        // (front-channel or SAML single logout) need the auth server's "Signing you out" page.
+        const next = await signOutOfApps(this.tenant);
+        if (next) return browser.assign(next);
+        return this.state.set('signed-out');
+      }
       await apiPost('/account/sessions/revoke', { tenant: this.tenant, session_id: session.id });
-      if (session.current) return this.state.set('signed-out');
       await this.load();
     });
   }
@@ -498,6 +544,27 @@ export class AccountPage {
   private stopPolling(): void {
     if (this.poll) clearInterval(this.poll);
     this.poll = null;
+  }
+
+  protected cancelDelete(): void {
+    this.deleteOpen.set(false);
+    this.deleteText.set('');
+  }
+
+  /**
+   * Deletes the account for good. The server checks the typed email again, asks for a recent
+   * sign-in, ends every session (apps are told) and clears the cookie; the page then shows that it is gone.
+   */
+  protected async deleteAccount(event: Event, field: HTMLInputElement, email: string): Promise<void> {
+    event.preventDefault();
+    if (!this.confirmsEmail(email)) return this.error.set('Type your email address exactly to confirm.');
+    await this.act(async () => {
+      await apiPost('/account/delete', { tenant: this.tenant, confirm_email: field.value.trim() });
+      this.stopCapture();
+      this.overview.set(null);
+      this.cancelDelete();
+      this.state.set('deleted');
+    });
   }
 
   protected copy(text: string): void {

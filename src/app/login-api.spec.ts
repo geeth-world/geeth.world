@@ -124,13 +124,13 @@ describe('LoginApi', () => {
   describe('transaction', () => {
     it('reads the app name and the sign-up settings', async () => {
       const api = fakeApi({ 'GET /login/transaction': ok({ client_name: 'Art Studio', signup_enabled: true, signup: true }) });
-      expect(await service().transaction('a b&c')).toEqual({ clientName: 'Art Studio', signupEnabled: true, signup: true, providers: [] });
+      expect(await service().transaction('a b&c')).toEqual({ clientName: 'Art Studio', signupEnabled: true, signup: true, providers: [], keepSignedInDays: null });
       expect(api.requests[0]!.path).toBe('/login/transaction?tx=a%20b%26c');
     });
 
     it('offers sign-up only when the server says exactly true', async () => {
       fakeApi({ 'GET /login/transaction': ok({ client_name: 'Art Studio', signup_enabled: 'yes', signup: 1 }) });
-      expect(await service().transaction('tx1')).toEqual({ clientName: 'Art Studio', signupEnabled: false, signup: false, providers: [] });
+      expect(await service().transaction('tx1')).toEqual({ clientName: 'Art Studio', signupEnabled: false, signup: false, providers: [], keepSignedInDays: null });
     });
 
     it('lists the identity providers to offer, dropping anything malformed', async () => {

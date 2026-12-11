@@ -186,6 +186,13 @@ input, select {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 input::placeholder { color: var(--muted); opacity: 0.8; }
+/* A checkbox with its words beside it ("Keep me signed in for 30 days"). */
+label.check { display: flex; align-items: center; gap: 10px; margin: 2px 0 4px; font-weight: 500; cursor: pointer; }
+label.check input[type='checkbox'] {
+  flex: none; width: 18px; height: 18px; margin: 0; padding: 0; border-radius: 4px; accent-color: var(--accent); cursor: pointer;
+}
+label.check input[type='checkbox']:focus-visible { box-shadow: 0 0 0 4px var(--accent-ring); }
+.keep-hint { margin-top: 0; padding-left: 28px; }
 input:hover:not(:disabled), select:hover:not(:disabled) { border-color: var(--muted); }
 input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-ring); }
 
@@ -212,6 +219,9 @@ button.secondary { color: var(--text); background: var(--card); border-color: va
 button.secondary:hover:not(:disabled) { background: var(--subtle); }
 .card > button.secondary { width: 100%; }
 button.small { height: 36px; padding: 0 14px; font-size: 14px; border-radius: 9px; white-space: nowrap; }
+/* For changes that cannot be undone (deleting the account). */
+button.danger { color: var(--card); background: var(--error); border-color: var(--error); }
+button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 85%, #000); }
 
 button.link {
   height: auto;
@@ -305,6 +315,9 @@ form [hidden] { display: none !important; }
   box-shadow: var(--shadow);
 }
 .panel.narrow { width: 100%; max-width: 460px; align-self: center; padding: 32px; }
+/* Delete account: set apart from the rest of the page. */
+.panel.danger-zone { border-color: var(--error-border); }
+.panel.danger-zone .tile { color: var(--error); background: var(--error-soft); }
 .panel-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 18px; }
 .panel-head > div { flex: 1; min-width: 0; }
 .panel-sub { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; }
