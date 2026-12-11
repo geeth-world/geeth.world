@@ -112,8 +112,7 @@ const SPOKEN: Record<LineState, string> = { met: 'Done:', unmet: 'Still needed:'
     li.met .icon { color: var(--ok); }
     li.unmet.typed { color: var(--text); }
     li.unmet.typed .icon { color: var(--error); }
-    li.bad { color: var(--error); font-weight: 600; }
-    li.bad .icon { color: var(--error); }
+    li.bad, li.bad.typed { color: var(--error); font-weight: 600; }
     li.checking .icon { animation: spin 1.2s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { li.checking .icon { animation: none; } }

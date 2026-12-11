@@ -24,6 +24,10 @@ const policy = (patch: Record<string, unknown> = {}) => ({
   two_step: { mode: 'prompt', setup_methods: ['totp', 'passkey'] },
   ...patch,
 });
+/** The live checklist under a new-password field (see password-meter-pages.spec.ts for it at work). */
+const LINES = ['At least 14 characters', 'A number', 'Not your email address'];
+const meterLines = (el: HTMLElement, wrapper: string) =>
+  [...el.querySelectorAll(`${wrapper} app-password-meter li`)].map((li) => li.textContent!.replace(/^\s*Still needed:\s*/, '').trim()).slice(0, 3);
 const PASSWORDLESS = policy({ strategy: 'passwordless', methods: { password: false, passkey: true, email_code: true }, password_reset: false });
 
 const settle = async (fixture: { whenStable: () => Promise<unknown> }) => {
@@ -56,12 +60,12 @@ async function signInPage(routes: Parameters<typeof fakeApi>[0] = {}) {
 describe('parsePolicy', () => {
   it('reads the server\'s policy, and keeps today\'s behaviour for anything missing', () => {
     expect(parsePolicy(policy())).toEqual({
-      strategy: 'password', methods: { password: true, passkey: true, emailCode: false }, signupOpen: true, allowedDomains: [], passwordReset: true,
-      passwordRules: { minLength: 14, maxLength: 128, hints: HINTS }, twoStep: { mode: 'prompt', setupMethods: ['totp', 'passkey'] },
+      strategy: 'password', methods: { password: true, passkey: true, emailCode: false }, signupOpen: true, allowedDomains: [], passwordReset: true, resetCodeMinutes: 10,
+      passwordRules: { minLength: 14, maxLength: 128, requireUppercase: false, requireLowercase: false, requireNumber: true, requireSymbol: false, blockPersonalInfo: true, blockProjectName: false, projectName: null, breachCheck: true, historyCount: 0, expiryDays: null, hints: HINTS }, twoStep: { mode: 'prompt', setupMethods: ['totp', 'passkey'] },
     });
     expect(parsePolicy({})).toEqual({
-      strategy: 'password', methods: { password: true, passkey: true, emailCode: false }, signupOpen: false, allowedDomains: [], passwordReset: true,
-      passwordRules: { minLength: 10, maxLength: 1024, hints: [] }, twoStep: { mode: 'prompt', setupMethods: ['totp', 'passkey'] },
+      strategy: 'password', methods: { password: true, passkey: true, emailCode: false }, signupOpen: false, allowedDomains: [], passwordReset: true, resetCodeMinutes: 10,
+      passwordRules: { minLength: 10, maxLength: 1024, requireUppercase: false, requireLowercase: false, requireNumber: false, requireSymbol: false, blockPersonalInfo: true, blockProjectName: false, projectName: null, breachCheck: true, historyCount: 0, expiryDays: null, hints: [] }, twoStep: { mode: 'prompt', setupMethods: ['totp', 'passkey'] },
     });
   });
 });
@@ -132,7 +136,7 @@ describe('the sign-in page under a project policy', () => {
     await page.click('New here? Create an account');
     page.fill({ '#signup-email': 'new@example.com' });
     await page.click('Send code');
-    expect([...page.el.querySelectorAll('ul.rules li')].map((li) => li.textContent!.trim())).toEqual(HINTS);
+    expect(meterLines(page.el, '#signup-password-rules')).toEqual(LINES);
     expect(page.el.querySelector('#signup-password')!.getAttribute('minlength')).toBe('14');
   });
 
@@ -205,7 +209,7 @@ describe('the invitation page under a project policy', () => {
 
   it('lists the rules and checks the minimum length first', async () => {
     const { fixture, el, api } = await invitePage(ok(policy()));
-    expect([...el.querySelectorAll('ul.rules li')].map((li) => li.textContent!.trim())).toEqual(HINTS);
+    expect(meterLines(el, '#invite-password-rules')).toEqual(LINES);
     el.querySelector<HTMLInputElement>('#invite-password')!.value = 'twelve chars';
     el.querySelector<HTMLInputElement>('#invite-confirm')!.value = 'twelve chars';
     el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
@@ -244,7 +248,7 @@ describe('the account page under a project policy', () => {
 
   it('changes the password with the current one, under the project\'s rules', async () => {
     const { fixture, el, api } = await accountPage({ 'GET /account/policy': accountPolicy({}), 'POST /account/password': ok({ ok: true }) });
-    expect([...el.querySelectorAll('ul.rules li')].map((li) => li.textContent!.trim())).toEqual(HINTS);
+    expect(meterLines(el, '#next-password-rules')).toEqual(LINES);
     el.querySelector<HTMLInputElement>('#current-password')!.value = 'old password';
     el.querySelector<HTMLInputElement>('#next-password')!.value = 'a new passphrase 2';
     [...el.querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Change password')!.click();
