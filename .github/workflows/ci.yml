@@ -1,0 +1,31 @@
+# CI for www.geeth.world: the shared test job in the root repository (root.geeth.world,
+# .github/workflows/test.yml) checks out every project and puts this one at the commit being
+# tested, then runs `npm run test:all -- --only www.geeth.world`, the secret scan and npm audit.
+# See docs/testing.md in the root repository.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test
+    # First-party workflow in the same organization, followed at main on purpose: changes to it go
+    # through the root repository's pull requests and branch protection. Third-party actions inside
+    # it are pinned by commit SHA.
+    uses: geeth-world/root.geeth.world/.github/workflows/test.yml@main
+    with:
+      project: www.geeth.world
+    secrets:
+      SUBMODULES_TOKEN: ${{ secrets.SUBMODULES_TOKEN }}

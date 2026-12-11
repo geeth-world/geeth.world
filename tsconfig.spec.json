@@ -1,0 +1,12 @@
+// Unit tests: `npm test` runs every .spec.ts file under src with Vitest in jsdom (Angular's unit-test builder), then the interop checks in interop/ with node:test.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vitest/globals"]
+  },
+  "include": [
+    "src/**/*.d.ts",
+    "src/**/*.spec.ts",
+    "src/test-setup.ts"
+  ]
+}

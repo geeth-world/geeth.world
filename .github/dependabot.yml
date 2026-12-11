@@ -1,0 +1,33 @@
+# Dependabot: weekly, grouped dependency updates (security updates also come as soon as an
+# advisory is published, once "Dependabot security updates" is on in the repository settings).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - '/'
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+      timezone: Etc/UTC
+    # New versions wait a few days before a pull request (most malicious releases are pulled sooner).
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 5
+    groups:
+      angular:
+        patterns: ['@angular/*', '@angular-devkit/*', '@schematics/angular']
+      minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+      timezone: Etc/UTC
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ['*']
