@@ -1,6 +1,6 @@
-# CI for www.geeth.world: the shared test job in the root repository (root.geeth.world,
+# CI for geeth.world: the shared test job in the root repository (root.geeth.world,
 # .github/workflows/test.yml) checks out every project and puts this one at the commit being
-# tested, then runs `npm run test:all -- --only www.geeth.world`, the secret scan and npm audit.
+# tested, then runs `npm run test:all -- --only geeth.world`, the secret scan and npm audit.
 # See docs/testing.md in the root repository.
 name: CI
 
@@ -26,6 +26,6 @@ jobs:
     # it are pinned by commit SHA.
     uses: geeth-world/root.geeth.world/.github/workflows/test.yml@main
     with:
-      project: www.geeth.world
+      project: geeth.world
     secrets:
       SUBMODULES_TOKEN: ${{ secrets.SUBMODULES_TOKEN }}

@@ -6,7 +6,7 @@
   },
   "newProjectRoot": "projects",
   "projects": {
-    "www-geeth-world": {
+    "geeth-world-site": {
       "projectType": "application",
       "schematics": {
         "@schematics/angular:component": {
@@ -71,10 +71,10 @@
           },
           "configurations": {
             "production": {
-              "buildTarget": "www-geeth-world:build:production"
+              "buildTarget": "geeth-world-site:build:production"
             },
             "development": {
-              "buildTarget": "www-geeth-world:build:development"
+              "buildTarget": "geeth-world-site:build:development"
             }
           },
           "defaultConfiguration": "development"
