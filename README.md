@@ -1,7 +1,7 @@
 # geeth.world (marketing website)
 
 The public marketing website for geeth.world, served at https://geeth.world. Angular 22, static files, no backend, no third-party
-scripts, fonts or analytics. The sign-in pages are a different project (`geeth.world/`, served at
+scripts, fonts or analytics. The sign-in pages are a different project (`sso.geeth.world/`, served at
 https://sso.geeth.world).
 
 Pages: Home (`/`), Features, Pricing, Security, Contact and a 404 page. Each has its own title and
@@ -25,7 +25,7 @@ npm start              # serves the production build locally on port 7400
 ```
 
 Serve `dist/geeth-world-site/browser` from https://geeth.world (the image is
-`deploy/docker/website.Dockerfile` in the root repository). Send these headers: the framing
+`sso-api.geeth.world/deploy/docker/website.Dockerfile` in the root repository). Send these headers: the framing
 rules cannot be set from the page, `Content-Security-Policy: frame-ancestors 'none'; form-action 'none'; base-uri 'self'; object-src 'none'`
 and `X-Frame-Options: DENY`.
 
