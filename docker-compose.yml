@@ -1,0 +1,34 @@
+# The marketing website (geeth.world, port 7400): static files behind a small Node server. Calls no API.
+#
+#   cd geeth.world ; docker compose up --build
+#
+# Needs the full root checkout: the image builds with the root folder as its context (sso-api.geeth.world/deploy/static/server.ts is copied in).
+# The whole stack with HTTPS: sso-api.geeth.world/deploy/compose (docs/deployment.md, "Run one app with Docker").
+# Open http://localhost:7400
+
+name: geeth-website
+
+services:
+  geeth-website:
+    build:
+      context: ..
+      dockerfile: geeth.world/Dockerfile
+    image: geeth-world/geeth-website:local
+    environment:
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:7400:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped

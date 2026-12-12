@@ -25,7 +25,7 @@ npm start              # serves the production build locally on port 7400
 ```
 
 Serve `dist/geeth-world-site/browser` from https://geeth.world (the image is
-`sso-api.geeth.world/deploy/docker/website.Dockerfile` in the root repository). Send these headers: the framing
+`Dockerfile` in this folder). Send these headers: the framing
 rules cannot be set from the page, `Content-Security-Policy: frame-ancestors 'none'; form-action 'none'; base-uri 'self'; object-src 'none'`
 and `X-Frame-Options: DENY`.
 
@@ -37,3 +37,7 @@ and `X-Frame-Options: DENY`.
 - Only write what the code and the customer guides support: no customers, logos, quotes, numbers
   or certifications that do not exist. Pricing shows the real free limits and "Contact us"; add
   prices only when real plans have them.
+
+## Docker
+
+`docker compose up --build` in this folder serves the built website on http://localhost:7400 (needs the full root checkout). See docs/deployment.md, "Run one app with Docker".
