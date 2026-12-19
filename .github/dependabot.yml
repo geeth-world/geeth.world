@@ -18,6 +18,9 @@ updates:
     ignore:
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
+      # Same versions as the sign-in pages (security test site-plugin-compromise); sso skips jsdom 31.3+ for now.
+      - dependency-name: jsdom
+        versions: ['>=31.3.0']
     groups:
       angular:
         patterns: ['@angular/*', '@angular-devkit/*', '@schematics/angular']
