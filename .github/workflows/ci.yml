@@ -29,3 +29,24 @@ jobs:
       project: geeth.world
     secrets:
       SUBMODULES_TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+
+  # Dependabot pull requests merge themselves once the tests pass, and their branch is deleted:
+  # the project keeps one branch, main. A failing update stays open for a person to look at.
+  # Write access is for this job only, and only on Dependabot's own pull requests.
+  dependabot-merge:
+    name: merge (Dependabot)
+    needs: test
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && github.repository_owner == 'geeth-world'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge the pull request and delete its branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        # With "Allow auto-merge" on, GitHub merges when every required check (CodeQL too) has
+        # passed; without it, merge now.
+        run: gh pr merge --auto --squash --delete-branch "$PR_URL" || gh pr merge --squash --delete-branch "$PR_URL"
