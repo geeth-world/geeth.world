@@ -11,6 +11,8 @@ ARG NODE_IMAGE=node:26-alpine
 
 FROM ${NODE_IMAGE} AS build
 WORKDIR /src/geeth.world
+# Geeth Theme (libs/ts/internal/theme, @geeth.io/theme): package.json installs it from this folder, so it is copied first.
+COPY libs/ts/internal/theme /src/libs/ts/internal/theme
 COPY geeth.world/package.json geeth.world/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY geeth.world/ ./

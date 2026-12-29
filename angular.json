@@ -27,9 +27,15 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "head.js",
+                "input": "node_modules/@geeth.io/theme/js",
+                "output": "theme"
               }
             ],
             "styles": [
+              "node_modules/@geeth.io/theme/dist/geeth-theme-app.min.css",
               "src/styles.css"
             ],
             "security": {
@@ -41,8 +47,8 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "500kB",
-                  "maximumError": "1MB"
+                  "maximumWarning": "1.2MB",
+                  "maximumError": "2MB"
                 },
                 {
                   "type": "anyComponentStyle",
@@ -67,6 +73,11 @@
             "headers": {
               "Content-Security-Policy": "frame-ancestors 'none'",
               "X-Frame-Options": "DENY"
+            },
+            "prebundle": {
+              "exclude": [
+                "@geeth.io/theme"
+              ]
             }
           },
           "configurations": {

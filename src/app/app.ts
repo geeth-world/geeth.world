@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, InjectionToken, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, CUSTOM_ELEMENTS_SCHEMA, InjectionToken, inject } from '@angular/core';
 import { Meta, Title } from '@angular/platform-browser';
 import { ContactPage, FeaturesPage, HomePage, NotFoundPage, PricingPage, SecurityPage } from './pages';
 import { ROUTES, resolveRoute } from './routes';
@@ -11,6 +11,7 @@ export const PATH = new InjectionToken<string>('PATH', { providedIn: 'root', fac
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [HomePage, FeaturesPage, PricingPage, SecurityPage, ContactPage, NotFoundPage],
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
   template: `
     <a class="skip" href="#main">Skip to the content</a>
     <header class="site-head">
@@ -37,6 +38,8 @@ export const PATH = new InjectionToken<string>('PATH', { providedIn: 'root', fac
           }
         </ul>
       </nav>
+      <!-- Geeth Theme (libs/ts/internal/theme): light/dark and the panel with every theme, palette and font. -->
+      <geeth-theme class="site-theme" label="Theme"></geeth-theme>
       <a class="btn small primary" [href]="links.console">Get started free</a>
     </header>
 
