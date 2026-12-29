@@ -53,3 +53,5 @@ deploy.sh
 /public/guides/
 # guru, where the website workflow puts it
 /guru/
+/src/app/blog/made/
+/public/blog/

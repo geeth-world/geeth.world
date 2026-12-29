@@ -70,6 +70,7 @@ jobs:
         working-directory: geeth.world
         env:
           BASE: ${{ steps.pages.outputs.base_path }}/
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: geeth.world/dist/website/browser

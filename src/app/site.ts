@@ -9,7 +9,7 @@ export const SITE = {
   url: 'https://geeth.world',
   owner: 'Geeth LLC',
   /** Where the Contact page sends mail. A placeholder until the real mailbox exists. */
-  contactEmail: 'hello@geeth.world',
+  contactEmail: 'admin@geeth.consulting',
 } as const;
 
 /** Addresses on other sites. The docs and the trust center are part of this website (/guides and /trust). */

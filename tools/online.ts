@@ -16,6 +16,14 @@ for (const page of pages) {
   // The addresses that Angular has written begin with the base. Those in the guides do not.
   writeFileSync(join(site, page), html.replaceAll(`href="${old}`, `href="${base}`));
 }
+// Until geeth.world points here, the website's own address (canonical links, sharing tags, the sitemap, the feed,
+// llms.txt) is where it is served: SITE_URL, such as https://geeth-world.github.io/geeth.world.
+const home = (process.env['SITE_URL'] || '').replace(/\/$/, '');
+if (home && home !== 'https://geeth.world') {
+  const texts = readdirSync(site, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(html|xml|txt)$/.test(file));
+  for (const file of texts) writeFileSync(join(site, file), readFileSync(join(site, file), 'utf8').replaceAll('https://geeth.world', home));
+  console.log(`addresses on ${home}`);
+}
 copyFileSync(join(site, '404', 'index.html'), join(site, '404.html'));
 writeFileSync(join(site, '.nojekyll'), '');
 console.log(`${pages.length} pages for ${base}`);

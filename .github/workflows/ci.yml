@@ -1,7 +1,9 @@
-# CI for geeth.world: the shared test job in the root repository (root.geeth.world,
-# .github/workflows/test.yml) checks out every project and puts this one at the commit being
-# tested, then runs `npm run test:all -- --only geeth.world`, the secret scan and npm audit.
-# See docs/testing.md in the root repository.
+# CI for the website: builds every page (with guru and Geeth Theme checked out beside it, as in the main project)
+# and checks the npm packages for known security problems.
+# This project is public, so it cannot use the shared test workflow of the private main project: GitHub does
+# not let a public project call a workflow in a private one. The build is here instead.
+# guru and the theme are private: GURU_TOKEN and THEME_TOKEN must be set as Actions secrets and, for Dependabot's
+# pull requests, as Dependabot secrets too (see the README, under Put it online).
 name: CI
 
 on:
@@ -21,16 +23,50 @@ concurrency:
 jobs:
   test:
     name: test
-    # First-party workflow in the same organization, followed at main on purpose: changes to it go
-    # through the root repository's pull requests and branch protection. Third-party actions inside
-    # it are pinned by commit SHA.
-    uses: geeth-world/root.geeth.world/.github/workflows/test.yml@main
-    with:
-      project: geeth.world
-    secrets:
-      SUBMODULES_TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check the tokens
+        env:
+          GURU_TOKEN: ${{ secrets.GURU_TOKEN }}
+          THEME_TOKEN: ${{ secrets.THEME_TOKEN }}
+        run: |
+          missing=""
+          [ -z "$GURU_TOKEN" ] && missing="$missing GURU_TOKEN"
+          [ -z "$THEME_TOKEN" ] && missing="$missing THEME_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::error::These secrets are missing:$missing. Add them as Actions secrets and as Dependabot secrets (README, Put it online)."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: geeth.world
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: geeth-world/guru.geeth.world
+          token: ${{ secrets.GURU_TOKEN }}
+          path: guru.geeth.world
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: geeth-core/theme
+          ref: ${{ vars.THEME_REF || 'main' }}
+          token: ${{ secrets.THEME_TOKEN }}
+          path: libs/ts/internal/theme
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: geeth.world/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: geeth.world
+      - name: Known security problems in the packages
+        run: npm audit --audit-level=high
+        working-directory: geeth.world
+      - name: Build every page (stops on a broken link between guides)
+        run: npm run build
+        working-directory: geeth.world
 
-  # Dependabot pull requests merge themselves once the tests pass, and their branch is deleted:
+  # Dependabot pull requests merge themselves once the build passes, and their branch is deleted:
   # the project keeps one branch, main. A failing update stays open for a person to look at.
   # Write access is for this job only, and only on Dependabot's own pull requests.
   dependabot-merge:

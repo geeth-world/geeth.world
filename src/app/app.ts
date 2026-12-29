@@ -27,6 +27,7 @@ import { LINKS, SITE } from './site.ts';
         <a routerLink="/products" routerLinkActive="here" ariaCurrentWhenActive="page">Products</a>
         <a routerLink="/features" routerLinkActive="here" ariaCurrentWhenActive="page">Features</a>
         <a routerLink="/guides" routerLinkActive="here" ariaCurrentWhenActive="page">Docs</a>
+        <a routerLink="/blog" routerLinkActive="here" ariaCurrentWhenActive="page">Blog</a>
         <a routerLink="/pricing" routerLinkActive="here" ariaCurrentWhenActive="page">Pricing</a>
         <a routerLink="/security" routerLinkActive="here" ariaCurrentWhenActive="page">Security</a>
         <a routerLink="/contact" routerLinkActive="here" ariaCurrentWhenActive="page">Contact</a>
@@ -49,6 +50,8 @@ import { LINKS, SITE } from './site.ts';
         <a routerLink="/guides/developers">Developers</a>
         <a routerLink="/guides">Guides</a>
         <a routerLink="/trust">Trust center</a>
+        <a routerLink="/company">Company</a>
+        <a href="blog/feed.xml">RSS</a>
         <a routerLink="/trust/responsible-disclosure">Report a vulnerability</a>
         <a routerLink="/trust/status">Status</a>
         <a [href]="links.console">Console</a>

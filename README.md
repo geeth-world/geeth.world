@@ -9,9 +9,11 @@ There are no third-party scripts, fonts or analytics. The sign-in pages are a di
 
 | Address | What |
 | --- | --- |
-| `/` | Home: what geeth.world is, three steps to add sign-in, the feature groups |
+| `/` | Home: a scroll-driven 3D opening (the globe, `src/app/parts/globe.ts`), three steps to add sign-in, the four layers, the feature groups, the latest posts and the GEETH family |
 | `/products`, `/products/<id>` | One page per product: sign-in and SSO, roles and licences, app protection, shared links, email, payments, provisioning, security and reports, SDKs. Each says what it is, how it works, what you get and what to know, and links its guides |
 | `/features` | Every feature, grouped, each linked to its guide |
+| `/blog`, `/blog/<post>` | The blog, made from `blog/*.md` (see below), with an RSS feed at `/blog/feed.xml` |
+| `/company` | GEETH, the company: the four GEETH sites, how we work, the address. Data in `src/app/family.ts` |
 | `/pricing`, `/security`, `/contact` | Plans, how it is kept safe, how to reach us |
 | `/guides`, `/guides/<page>` | The customer guides, made from guru (see below) |
 | `/trust`, `/trust/<page>` | The trust pages, made from guru |
@@ -30,6 +32,16 @@ JavaScript. **Search** (the button in the docs, or `/` or Ctrl+K) searches every
   its first paragraph (`summary`, made by `tools/markdown.ts`).
 - `npm run build` writes `sitemap.xml` (every prerendered page except 404 and redirects; `tools/sitemap.ts`), and
   `public/robots.txt` points to it. The 404 page is `noindex`.
+- **AI assistants and answer engines.** `public/robots.txt` names and allows the crawlers of ChatGPT (GPTBot,
+  OAI-SearchBot, ChatGPT-User), Claude (ClaudeBot, Claude-User, Claude-SearchBot), Perplexity, Google (Gemini via
+  Google-Extended), Apple, Meta, Amazon, Mistral, Cohere, You.com, DuckDuckGo and Common Crawl, as well as the search
+  engines. `npm run build` also writes `llms.txt` (a map of the site for language models, see llmstxt.org) and
+  `llms-full.txt` (every product, post, guide and trust page as plain Markdown), in `tools/ai.ts`.
+- Online at the github.io address, `tools/online.ts` rewrites `https://geeth.world` in every page, the sitemap and
+  the text files to the real address (`SITE_URL`, from the Pages step), so canonical links point where the site is.
+  When the domain is set up, the rewrite does nothing.
+- After the first deploy, add the sitemap in Google Search Console and Bing Webmaster Tools (Bing also feeds
+  ChatGPT and Copilot search).
 - `public/og.png`, `public/icon-512.png` and `public/apple-touch-icon.png` are drawn from the logo. To remake them,
   render the logo with a headless browser at those sizes.
 
@@ -78,13 +90,21 @@ the theme side by side, as in the main project. guru and the theme are private, 
 | `GURU_TOKEN` | Contents: read-only, on `geeth-world/guru.geeth.world` |
 | `THEME_TOKEN` | Contents: read-only, on `geeth-core/theme` (a separate token: it belongs to another owner) |
 
-The variable `THEME_REF` picks the theme's branch or commit (default `main`); set it to the commit
-the main project pins until the theme's `main` has the app stylesheet.
+Add both secrets **twice**: as Actions secrets (for the website and CI workflows) and as **Dependabot**
+secrets (Settings → Secrets and variables → Dependabot), because Dependabot's pull requests cannot read
+Actions secrets and their CI build needs guru and the theme too. One classic token with the `repo` scope,
+from an account that can read both projects, can be used for both secrets.
+
+The variable `THEME_REF` (Settings → Secrets and variables → Actions → Variables) picks the theme's branch
+or commit (default `main`); set it to `add-app-stylesheet` until the theme's `main` has the app stylesheet.
+
+This project is public, while the main project is private, so its CI (`.github/workflows/ci.yml`) builds the
+website itself instead of calling the main project's shared test workflow: GitHub does not let a public
+project use a workflow from a private one.
 
 Then:
 
-1. Settings → Pages → Source: **GitHub Actions**. Pages for a private project needs a paid GitHub plan;
-   otherwise make this project public (the website is public anyway).
+1. Settings → Pages → Source: **GitHub Actions**. (This project is public, so any GitHub plan can use Pages.)
 2. Settings → Pages → Custom domain: `geeth.world`, then **Enforce HTTPS**.
 3. At the DNS provider: `A` records for `geeth.world` to `185.199.108.153`, `185.199.109.153`,
    `185.199.110.153` and `185.199.111.153`, and a `CNAME` for `www` to `geeth-world.github.io`.
@@ -100,7 +120,7 @@ headers, so it also cannot stop other sites framing the website.
 
 ## Editing content
 
-- Addresses, the contact mailbox (`SITE.contactEmail`, currently the placeholder `hello@geeth.world`)
+- Addresses, the contact mailbox (`SITE.contactEmail`, GEETH's `admin@geeth.consulting`)
   and the free plan's limits: `src/app/site.ts`.
 - The product pages: `src/app/products.ts` (one entry per product). The feature list: `src/app/features.ts`. Page text: `src/app/pages/`. Titles and descriptions: `src/app/config.ts`.
 - Only write what the code and the customer guides support: no customers, logos, quotes, numbers
