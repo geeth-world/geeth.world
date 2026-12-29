@@ -1,103 +1,42 @@
 {
   "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
   "version": 1,
-  "cli": {
-    "packageManager": "npm"
-  },
-  "newProjectRoot": "projects",
+  "cli": { "analytics": false, "packageManager": "npm" },
   "projects": {
-    "geeth-world-site": {
+    "website": {
       "projectType": "application",
-      "schematics": {
-        "@schematics/angular:component": {
-          "inlineTemplate": true,
-          "inlineStyle": true
-        }
-      },
       "root": "",
       "sourceRoot": "src",
-      "prefix": "app",
+      "prefix": "gw",
       "architect": {
         "build": {
           "builder": "@angular/build:application",
+          "defaultConfiguration": "production",
           "options": {
             "browser": "src/main.ts",
-            "tsConfig": "tsconfig.app.json",
+            "server": "src/main.server.ts",
+            "outputMode": "static",
+            "index": "src/index.html",
+            "tsConfig": "tsconfig.json",
             "assets": [
-              {
-                "glob": "**/*",
-                "input": "public"
-              },
-              {
-                "glob": "head.js",
-                "input": "node_modules/@geeth.io/theme/js",
-                "output": "theme"
-              }
+              { "glob": "**/*", "input": "public" },
+              { "glob": "*/{LICENSE,files/*}", "input": "node_modules/@geeth.io/theme/fonts", "output": "typefaces" },
+              { "glob": "head.js", "input": "node_modules/@geeth.io/theme/js", "output": "theme" }
             ],
-            "styles": [
-              "node_modules/@geeth.io/theme/dist/geeth-theme-app.min.css",
-              "src/styles.css"
-            ],
-            "security": {
-              "autoCsp": true
-            }
+            "styles": ["src/theme.scss", "src/styles.css"]
           },
           "configurations": {
             "production": {
-              "budgets": [
-                {
-                  "type": "initial",
-                  "maximumWarning": "1.2MB",
-                  "maximumError": "2MB"
-                },
-                {
-                  "type": "anyComponentStyle",
-                  "maximumWarning": "4kB",
-                  "maximumError": "8kB"
-                }
-              ],
-              "outputHashing": "all"
+              "optimization": { "scripts": true, "styles": { "minify": true, "inlineCritical": false }, "fonts": false },
+              "outputHashing": "all",
+              "budgets": [{ "type": "initial", "maximumWarning": "900kB", "maximumError": "1.2MB" }]
             },
-            "development": {
-              "optimization": false,
-              "extractLicenses": false,
-              "sourceMap": true
-            }
-          },
-          "defaultConfiguration": "production"
+            "development": { "optimization": false, "sourceMap": true }
+          }
         },
         "serve": {
           "builder": "@angular/build:dev-server",
-          "options": {
-            "port": 7400,
-            "headers": {
-              "Content-Security-Policy": "frame-ancestors 'none'",
-              "X-Frame-Options": "DENY"
-            },
-            "prebundle": {
-              "exclude": [
-                "@geeth.io/theme"
-              ]
-            }
-          },
-          "configurations": {
-            "production": {
-              "buildTarget": "geeth-world-site:build:production"
-            },
-            "development": {
-              "buildTarget": "geeth-world-site:build:development"
-            }
-          },
-          "defaultConfiguration": "development"
-        },
-        "test": {
-          "builder": "@angular/build:unit-test",
-          "options": {
-            "tsConfig": "tsconfig.spec.json",
-            "setupFiles": [
-              "src/test-setup.ts"
-            ]
-          }
+          "options": { "buildTarget": "website:build:development", "port": 7400, "prebundle": { "exclude": ["@geeth.io/theme"] } }
         }
       }
     }

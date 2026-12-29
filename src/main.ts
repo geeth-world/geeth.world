@@ -1,6 +1,7 @@
 import '@geeth.io/theme/plugin';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { appConfig } from './app/app.config';
-import { App } from './app/app';
 
-bootstrapApplication(App, appConfig).catch((err) => console.error(err));
+import { App } from './app/app.ts';
+import { CONFIG } from './app/config.ts';
+
+bootstrapApplication(App, CONFIG).catch((e) => console.error(e));

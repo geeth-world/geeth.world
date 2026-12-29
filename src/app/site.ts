@@ -10,16 +10,10 @@ export const SITE = {
   contactEmail: 'hello@geeth.world',
 } as const;
 
+/** Addresses on other sites. The docs and the trust center are part of this website (/guides and /trust). */
 export const LINKS = {
   /** Start here: create an account and a first project. */
   console: 'https://admin.geeth.world',
-  docs: 'https://guru.geeth.world',
-  guides: 'https://guru.geeth.world/guides/',
-  trust: 'https://guru.geeth.world/trust/',
-  compliance: 'https://guru.geeth.world/trust/compliance',
-  soc2: 'https://guru.geeth.world/trust/soc2-report',
-  disclosure: 'https://guru.geeth.world/trust/responsible-disclosure',
-  status: 'https://guru.geeth.world/trust/status',
 } as const;
 
 /** The free plan's limits, from admin-api.geeth.world/src/limits.ts (DEFAULT_PLAN_LIMITS). */

@@ -1,0 +1,76 @@
+# Builds the website with the newest guides from guru and puts it online with GitHub Pages.
+# The site, guru and Geeth Theme are checked out side by side, as in the main project of geeth.world:
+#   geeth.world/   guru.geeth.world/   libs/ts/internal/theme/
+name: website
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * *' # guru is a project of its own and changes without this one.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: website
+  cancel-in-progress: true
+
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.online.outputs.page_url }}
+    steps:
+      - name: Check the tokens
+        env:
+          GURU_TOKEN: ${{ secrets.GURU_TOKEN }}
+          THEME_TOKEN: ${{ secrets.THEME_TOKEN }}
+        run: |
+          missing=""
+          [ -z "$GURU_TOKEN" ] && missing="$missing GURU_TOKEN"
+          [ -z "$THEME_TOKEN" ] && missing="$missing THEME_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::error::These secrets are missing:$missing. The README says how to make them, under Put it online."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          path: geeth.world
+      - uses: actions/checkout@v4
+        with:
+          repository: geeth-world/guru.geeth.world
+          token: ${{ secrets.GURU_TOKEN }}
+          path: guru.geeth.world
+      - uses: actions/checkout@v4
+        with:
+          repository: geeth-core/theme
+          ref: ${{ vars.THEME_REF || 'main' }}
+          token: ${{ secrets.THEME_TOKEN }}
+          path: libs/ts/internal/theme
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: geeth.world/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: geeth.world
+      - run: npm run build
+        working-directory: geeth.world
+      - uses: actions/configure-pages@v5
+        id: pages
+      # Until geeth.world leads here, the website is in a folder of geeth-world.github.io.
+      - run: npm run online
+        working-directory: geeth.world
+        env:
+          BASE: ${{ steps.pages.outputs.base_path }}/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: geeth.world/dist/website/browser
+      - uses: actions/deploy-pages@v4
+        id: online

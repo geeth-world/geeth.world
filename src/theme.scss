@@ -1,0 +1,13 @@
+// What the website takes from Geeth Theme: the colours, shapes and typefaces of every theme, the app tokens, the panel and
+// its icons. The typefaces are files in typefaces/ (not built into the CSS), so a page only loads the one it shows.
+// styles.css holds what only this website has.
+@use '@geeth.io/theme/scss/config' with (
+  $font-folder: '@geeth.io/theme/fonts/',
+  $font-mono: ('Cascadia Mono', 'Cascadia Code', ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace)
+);
+@use '@geeth.io/theme/scss/app';
+@use '@geeth.io/theme/scss/themes';
+@use '@geeth.io/theme/scss/base/typefaces';
+@use '@geeth.io/theme/scss/components/icons';
+@use '@geeth.io/theme/scss/components/theme-picker';
+@use '@geeth.io/theme/scss/themes/effects';

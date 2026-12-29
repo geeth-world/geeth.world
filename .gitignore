@@ -48,3 +48,8 @@ Thumbs.db
 .env.*
 !.env.example
 deploy.sh
+# Made when the website is built: the docs from guru, and the files the guides link to
+/src/app/docs/made/
+/public/guides/
+# guru, where the website workflow puts it
+/guru/
