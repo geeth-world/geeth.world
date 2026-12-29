@@ -187,7 +187,7 @@ main section:first-child { margin-top: 24px; }
   background: radial-gradient(circle at 35% 30%, var(--accent-soft), transparent 70%); }
 @media (max-width: 860px) { .hero { grid-template-columns: 1fr; } .hero-mark { display: none; } }
 
-.steps { list-style: none; counter-reset: step; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin-bottom: 16px; }
+.steps { list-style: none; padding: 0; counter-reset: step; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin-bottom: 16px; }
 .steps li { counter-increment: step; position: relative; padding: 22px 22px 22px 64px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; }
 .steps li::before { content: counter(step); position: absolute; left: 20px; top: 20px; display: grid; place-items: center; width: 30px; height: 30px;
   border-radius: 50%; background: var(--accent); color: var(--accent-text); font-weight: 700; }
@@ -294,3 +294,20 @@ pre .number { color: color-mix(in srgb, var(--g-second, #7c3aed) 75%, var(--text
 pre .note { color: var(--muted); font-style: italic; }
 .path .sep { margin: 0 6px; }
 .steps .note { margin: 8px 0 0; }
+
+/* Product pages (/products and /products/<id>). */
+.crumbs { font-size: 0.9rem; color: var(--muted); margin-bottom: 10px; }
+.crumbs a { color: var(--accent-ink); }
+.crumbs .sep { margin: 0 8px; }
+.product-intro p { font-size: 1.1rem; max-width: 760px; line-height: 1.65; }
+.grid.products h2 { font-size: 1.15rem; margin: 0 0 6px; }
+.callout ul { margin: 0; padding-left: 1.2em; }
+.callout li + li { margin-top: 6px; }
+.guide-list { list-style: none; padding: 0; margin-bottom: 36px; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.guide-list a { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); text-decoration: none; }
+.guide-list a:hover, .guide-list a:focus-visible { border-color: var(--accent); color: var(--accent-ink); }
+.product-more h2 { font-size: 1.1rem; }
+.chips li:has(a) { padding: 0; }
+.chips li a { display: block; padding: 6px 14px; color: var(--text); text-decoration: none; }
+.chips li a:hover, .chips li a:focus-visible { color: var(--accent-ink); }
+.grid + p { margin-top: 18px; }

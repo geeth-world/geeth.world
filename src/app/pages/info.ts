@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { about, SUFFIX } from '../about.ts';
+import { about, crumbs, SUFFIX } from '../about.ts';
 import { FREE_PLAN, LINKS, SITE } from '../site.ts';
 
 @Component({
@@ -44,7 +44,7 @@ export class Pricing {
   protected readonly links = LINKS;
 
   constructor() {
-    about(`Pricing${SUFFIX}`, 'Start free with three projects, ten apps per project and 1,000 monthly active users. Need more? Contact us.');
+    about(`Pricing${SUFFIX}`, 'Start free with three projects, ten apps per project and 1,000 monthly active users. Need more? Contact us.', { ld: [crumbs(['Pricing', '/pricing'])] });
   }
 }
 
@@ -83,7 +83,7 @@ export class Pricing {
 })
 export class Security {
   constructor() {
-    about(`Security${SUFFIX}`, 'How geeth.world approaches security, what we do today, and where we are with SOC 2 (audit in preparation, no certification yet).');
+    about(`Security${SUFFIX}`, 'How geeth.world approaches security, what we do today, and where we are with SOC 2 (audit in preparation, no certification yet).', { ld: [crumbs(['Security', '/security'])] });
   }
 }
 
@@ -108,7 +108,7 @@ export class Contact {
   protected readonly mailto = `mailto:${SITE.contactEmail}`;
 
   constructor() {
-    about(`Contact${SUFFIX}`, 'Talk to Geeth LLC about geeth.world: plans, questions and security reports.');
+    about(`Contact${SUFFIX}`, 'Talk to Geeth LLC about geeth.world: plans, questions and security reports.', { ld: [crumbs(['Contact', '/contact'])] });
   }
 }
 
@@ -126,6 +126,6 @@ export class Contact {
 })
 export class Missing {
   constructor() {
-    about(`Page not found${SUFFIX}`, 'This page does not exist on geeth.world.');
+    about(`Page not found${SUFFIX}`, 'This page does not exist on geeth.world.', { hidden: true });
   }
 }

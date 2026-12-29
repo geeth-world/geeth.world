@@ -1,9 +1,10 @@
 import { DOCUMENT } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, effect, inject, input, signal } from '@angular/core';
-import { DomSanitizer, Meta, Title } from '@angular/platform-browser';
+import { DomSanitizer } from '@angular/platform-browser';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 
-import { SUFFIX } from '../about.ts';
+import { addressOf, crumbs, describer, SUFFIX } from '../about.ts';
+import { SITE } from '../site.ts';
 import type { Doc } from '../doc.ts';
 import { GROUPS } from '../docs/made/index.ts';
 import { SearchButton } from '../parts/finder.ts';
@@ -95,11 +96,31 @@ export class DocPage {
   protected readonly html = computed(() => this.safe.bypassSecurityTrustHtml(this.doc().html));
 
   constructor() {
-    const [title, meta, ends] = [inject(Title), inject(Meta), inject(DestroyRef)];
+    const [describe, ends] = [describer(), inject(DestroyRef)];
     effect(() => {
       const isFront = this.path() === this.area();
-      title.setTitle(isFront ? `${this.areaName()}${SUFFIX}` : `${this.doc().title}${SUFFIX}`);
-      meta.updateTag({ name: 'description', content: isFront ? `${AREAS[this.area()].about}.` : `${this.doc().title}. ${AREAS[this.area()].about}.` });
+      const doc = this.doc();
+      const title = isFront ? `${this.areaName()}${SUFFIX}` : `${doc.title}${SUFFIX}`;
+      const description = (isFront ? '' : doc.summary) || `${isFront ? '' : `${doc.title}. `}${AREAS[this.area()].about}.`;
+      const address = addressOf(`/${this.path()}`);
+      const trail: [string, string][] = [[this.areaName(), `/${this.area()}`]];
+      if (!isFront) trail.push([doc.title, `/${this.path()}`]);
+      describe(title, description, {
+        type: isFront ? 'website' : 'article',
+        ld: [
+          crumbs(...trail),
+          ...(isFront ? [] : [{
+            '@context': 'https://schema.org',
+            '@type': 'TechArticle',
+            headline: doc.title,
+            description,
+            url: address,
+            inLanguage: 'en',
+            isPartOf: { '@type': 'WebSite', name: SITE.name, url: SITE.url },
+            publisher: { '@type': 'Organization', name: SITE.owner, url: SITE.url },
+          }]),
+        ],
+      });
     });
     afterNextRender(() => {
       const window = this.page.defaultView!;

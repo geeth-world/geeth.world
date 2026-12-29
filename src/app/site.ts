@@ -5,6 +5,8 @@
  */
 export const SITE = {
   name: 'geeth.world',
+  /** The website's address: canonical links, the sitemap and sharing tags use it. */
+  url: 'https://geeth.world',
   owner: 'Geeth LLC',
   /** Where the Contact page sends mail. A placeholder until the real mailbox exists. */
   contactEmail: 'hello@geeth.world',

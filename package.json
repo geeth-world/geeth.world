@@ -5,8 +5,9 @@
     "guides": "node tools/guides.ts",
     "start": "npm run guides && ng serve",
     "start:dev": "npm run guides && ng serve",
-    "build": "npm run guides && ng build",
-    "online": "node tools/online.ts"
+    "build": "npm run guides && ng build && node tools/sitemap.ts",
+    "online": "node tools/online.ts",
+    "sitemap": "node tools/sitemap.ts"
   },
   "private": true,
   "packageManager": "npm@11.17.0",

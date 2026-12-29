@@ -10,6 +10,7 @@ There are no third-party scripts, fonts or analytics. The sign-in pages are a di
 | Address | What |
 | --- | --- |
 | `/` | Home: what geeth.world is, three steps to add sign-in, the feature groups |
+| `/products`, `/products/<id>` | One page per product: sign-in and SSO, roles and licences, app protection, shared links, email, payments, provisioning, security and reports, SDKs. Each says what it is, how it works, what you get and what to know, and links its guides |
 | `/features` | Every feature, grouped, each linked to its guide |
 | `/pricing`, `/security`, `/contact` | Plans, how it is kept safe, how to reach us |
 | `/guides`, `/guides/<page>` | The customer guides, made from guru (see below) |
@@ -18,6 +19,19 @@ There are no third-party scripts, fonts or analytics. The sign-in pages are a di
 
 Every address is a real HTML file (`<address>/index.html`), so search engines and links work without
 JavaScript. **Search** (the button in the docs, or `/` or Ctrl+K) searches every guide in the browser.
+
+## Search engines and sharing
+
+- Every page sets its title, a description, a canonical address on `https://geeth.world` (`SITE.url`), and the
+  Open Graph and Twitter tags chat apps and social networks read, with `public/og.png` (1200 × 630) as the picture.
+  `describer()` and `about()` in `src/app/about.ts` do it; the shell sets the canonical address on every navigation.
+- Structured data (schema.org JSON-LD): Organization, WebSite and SoftwareApplication on the home page;
+  breadcrumbs on every page; WebPage with a HowTo on product pages; TechArticle on guides. A guide's description is
+  its first paragraph (`summary`, made by `tools/markdown.ts`).
+- `npm run build` writes `sitemap.xml` (every prerendered page except 404 and redirects; `tools/sitemap.ts`), and
+  `public/robots.txt` points to it. The 404 page is `noindex`.
+- `public/og.png`, `public/icon-512.png` and `public/apple-touch-icon.png` are drawn from the logo. To remake them,
+  render the logo with a headless browser at those sizes.
 
 ## The docs come from guru
 
@@ -88,7 +102,7 @@ headers, so it also cannot stop other sites framing the website.
 
 - Addresses, the contact mailbox (`SITE.contactEmail`, currently the placeholder `hello@geeth.world`)
   and the free plan's limits: `src/app/site.ts`.
-- The feature list: `src/app/features.ts`. Page text: `src/app/pages/`. Titles and descriptions: `src/app/config.ts`.
+- The product pages: `src/app/products.ts` (one entry per product). The feature list: `src/app/features.ts`. Page text: `src/app/pages/`. Titles and descriptions: `src/app/config.ts`.
 - Only write what the code and the customer guides support: no customers, logos, quotes, numbers
   or certifications that do not exist. Pricing shows the real free limits and "Contact us"; add
   prices only when real plans have them.

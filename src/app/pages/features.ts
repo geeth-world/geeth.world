@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-import { about, SUFFIX } from '../about.ts';
+import { about, crumbs, SUFFIX } from '../about.ts';
 import { FEATURE_GROUPS } from '../features.ts';
 import { LINKS } from '../site.ts';
 
@@ -43,6 +43,6 @@ export class Features {
   protected readonly links = LINKS;
 
   constructor() {
-    about(`Features${SUFFIX}`, 'Passkeys and two-step verification, one sign-in for 1,000+ apps, roles, licences and resources found by themselves, start keys, live control of running apps, guests, where-and-when rules, SCIM, payments, email, security scans and more.');
+    about(`Features${SUFFIX}`, 'Passkeys and two-step verification, one sign-in for 1,000+ apps, roles, licences and resources found by themselves, start keys, live control of running apps, guests, where-and-when rules, SCIM, payments, email, security scans and more.', { ld: [crumbs(['Features', '/features'])] });
   }
 }

@@ -4,7 +4,7 @@
 import { escape, highlight } from '../src/app/highlight.ts';
 
 export type Heading = { id: string; text: string; level: number };
-export type Guide = { title: string; html: string; headings: Heading[] };
+export type Guide = { title: string; html: string; headings: Heading[]; summary: string };
 
 /** The name that GitHub gives a heading, so that links work here and there. */
 function idOf(text: string, used: Map<string, number>): string {
@@ -104,7 +104,16 @@ export function convert(source: string, link: (to: string) => string): Guide {
   };
   const html = blocks(lines);
   if (!title) throw new Error('a guide needs a title');
-  return { title, html, headings };
+  return { title, html, headings, summary: summaryOf(html) };
+}
+
+/** The first paragraph as plain text, at most about 160 characters: the page's description for search engines. */
+function summaryOf(html: string): string {
+  const first = /<p>([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '';
+  const names: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+  const text = first.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => names[name]!).replace(/\s+/g, ' ').trim();
+  if (text.length <= 160) return text;
+  return `${text.slice(0, 157).replace(/\s+\S*$/, '')}…`;
 }
 
 /** The text of a guide in parts, one for each heading, for the search. */

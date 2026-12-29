@@ -1,6 +1,7 @@
 # Builds the website with the newest guides from guru and puts it online with GitHub Pages.
 # The site, guru and Geeth Theme are checked out side by side, as in the main project of geeth.world:
 #   geeth.world/   guru.geeth.world/   libs/ts/internal/theme/
+# Actions are pinned by commit, as in every other workflow here; Dependabot moves the pins.
 name: website
 
 on:
@@ -39,21 +40,21 @@ jobs:
             echo "::error::These secrets are missing:$missing. The README says how to make them, under Put it online."
             exit 1
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: geeth.world
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: geeth-world/guru.geeth.world
           token: ${{ secrets.GURU_TOKEN }}
           path: guru.geeth.world
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: geeth-core/theme
           ref: ${{ vars.THEME_REF || 'main' }}
           token: ${{ secrets.THEME_TOKEN }}
           path: libs/ts/internal/theme
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -62,15 +63,15 @@ jobs:
         working-directory: geeth.world
       - run: npm run build
         working-directory: geeth.world
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         id: pages
       # Until geeth.world leads here, the website is in a folder of geeth-world.github.io.
       - run: npm run online
         working-directory: geeth.world
         env:
           BASE: ${{ steps.pages.outputs.base_path }}/
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: geeth.world/dist/website/browser
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: online
