@@ -24,7 +24,8 @@ for (const page of pages) {
 }
 // Until geeth.world points here, the website's own address (canonical links, sharing tags, the sitemap, the feed,
 // llms.txt) is where it is served: SITE_URL, such as https://geeth-world.github.io/geeth.world.
-const home = (process.env['SITE_URL'] || '').replace(/\/$/, '');
+// Pages gives http://<domain> while "Enforce HTTPS" is off: the website's own address is always https.
+const home = (process.env['SITE_URL'] || '').replace(/^http:\/\//, 'https://').replace(/\/+$/, '');
 if (home && home !== 'https://geeth.world') {
   const texts = readdirSync(site, { recursive: true, encoding: 'utf8' }).filter((file) => /\.(html|xml|txt)$/.test(file));
   for (const file of texts) writeFileSync(join(site, file), readFileSync(join(site, file), 'utf8').replaceAll('https://geeth.world', home));
