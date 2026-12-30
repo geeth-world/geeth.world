@@ -68,6 +68,24 @@ npm run build          # dist/website/browser, every page prerendered
 
 In Docker, the `site` service of the main project runs the same thing; an edit to guru rebuilds it.
 
+## The blog
+
+Each post is a Markdown file in `blog/`, with a header:
+
+```
+---
+title: Apps that ask before they start
+date: 2026-12-29
+description: One sentence for search engines and the post list.
+tags: app protection, start keys, security
+---
+```
+
+`tools/blog.ts` (part of `npm run guides`) turns them into `src/app/blog/made/` and `public/blog/feed.xml`; both are
+made at build time and not committed. Links are site addresses starting with `/` (`/products/shared-links`,
+`/guides/share-links`, `/blog/other-post`); the build stops on a link to a page that does not exist. The same rule as
+everywhere: only write what the product does.
+
 ## Look and logo
 
 - The look is **Geeth Theme** (`@geeth.io/theme`, from `../libs/ts/internal/theme`), loaded as Sass
@@ -77,6 +95,12 @@ In Docker, the `site` service of the main project runs the same thing; an edit t
   accent colour, which closes the G. `src/app/parts/logo.ts` draws it in the theme's colours;
   `public/favicon.svg` (the tab icon, a blue tile) and `public/logo.svg` (mark and wordmark) are the
   same drawing as files, for use elsewhere.
+- Icons are Geeth Theme's (`findIcon` and `iconSvg`, see the theme's docs/icons.md), drawn by `<gw-icon name>` in
+  `src/app/parts/icon.ts`; they follow the icon style picked in the theme panel. A product's icon is its `icon` in
+  `src/app/products.ts`.
+- The 3D effects use only CSS and one canvas: the home opening is a sticky stage whose `--p` goes from 0 to 1 as you
+  scroll; sections rise in with scroll-driven animations (`animation-timeline: view()`) where the browser has them,
+  and are simply shown where it does not. With "reduce motion" on, nothing moves.
 
 ## Put it online (GitHub Pages)
 

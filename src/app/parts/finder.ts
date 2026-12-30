@@ -4,6 +4,7 @@ import { Component, computed, ElementRef, inject, Injectable, signal, viewChild 
 import { RouterLink } from '@angular/router';
 
 import { find } from '../find.ts';
+import { Icon } from './icon.ts';
 import type { Part } from '../find.ts';
 
 /** Opens the search from anywhere. */
@@ -15,9 +16,10 @@ export class Search {
 /** Looks like a field, and opens the search. */
 @Component({
   selector: 'gw-search-button',
+  imports: [Icon],
   template: `
     <button type="button" class="search" (click)="search.open()">
-      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="M12.7 12.7 18 18" /></svg>
+      <gw-icon name="search" [size]="18" />
       <span>Search the docs</span> <kbd aria-hidden="true">/</kbd>
     </button>
   `,

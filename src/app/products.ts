@@ -22,11 +22,14 @@ export interface Product {
   /** Short facts about safety and limits. */
   notes: string[];
   guides: { path: string; title: string }[];
+  /** A Geeth Theme icon name (findIcon). */
+  icon: string;
 }
 
 export const PRODUCTS: Product[] = [
   {
     id: 'single-sign-on',
+    icon: 'fingerprint',
     name: 'Sign-in and SSO',
     title: 'Sign-in and single sign-on for every app',
     tagline: 'One hosted sign-in for all your apps: passkeys, two-step verification, your brand, and one sign-out.',
@@ -64,6 +67,7 @@ export const PRODUCTS: Product[] = [
   },
   {
     id: 'access-control',
+    icon: 'people',
     name: 'Roles and licences',
     title: 'Roles, permissions and licences',
     tagline: 'Decide who can open which app and what they can do in it, and change it while they work.',
@@ -98,6 +102,7 @@ export const PRODUCTS: Product[] = [
   },
   {
     id: 'app-protection',
+    icon: 'shield',
     name: 'App protection',
     title: 'Apps that run only when you say so',
     tagline: 'Start keys, a live view of every running copy, kill and auto-shutdown, and security updates that happen.',
@@ -129,6 +134,7 @@ export const PRODUCTS: Product[] = [
   },
   {
     id: 'shared-links',
+    icon: 'share',
     name: 'Shared links',
     title: 'Shared links you can take back',
     tagline: 'Let people share a document, report or chat with anyone or with named people, and revoke it at any time.',
@@ -159,6 +165,7 @@ export const PRODUCTS: Product[] = [
   },
   {
     id: 'email',
+    icon: 'mail',
     name: 'Email',
     title: 'Email for your apps, without mail code',
     tagline: 'Send email from your apps through the mail service you already use, with unsubscribe and bounces handled.',
@@ -185,6 +192,7 @@ export const PRODUCTS: Product[] = [
   },
   {
     id: 'payments',
+    icon: 'credit-card',
     name: 'Payments',
     title: 'Payments in a secure window',
     tagline: 'Take payments with Stripe, PayPal, Plaid and Cash App Pay, without card details touching your app.',
@@ -211,6 +219,7 @@ export const PRODUCTS: Product[] = [
   },
   {
     id: 'automation',
+    icon: 'robot',
     name: 'Provisioning',
     title: 'Provisioning, service accounts and machine-to-machine',
     tagline: 'Accounts that follow your HR system, and identities for scripts and services.',
@@ -239,6 +248,7 @@ export const PRODUCTS: Product[] = [
   },
   {
     id: 'security',
+    icon: 'chart',
     name: 'Security and reports',
     title: 'Security scans, reports and the audit log',
     tagline: 'Check your settings and your sites, see who signs in from where, and keep a record of every change.',
@@ -267,6 +277,7 @@ export const PRODUCTS: Product[] = [
   },
   {
     id: 'developers',
+    icon: 'code',
     name: 'SDKs and APIs',
     title: 'SDKs and APIs for developers',
     tagline: 'A few lines to add sign-in, permissions and live connections to a Node backend and any web front end.',

@@ -3,12 +3,13 @@ import { RouterLink } from '@angular/router';
 
 import { addressOf, crumbs, describer, SUFFIX } from '../about.ts';
 import { PRODUCTS, productOf } from '../products.ts';
+import { Icon } from '../parts/icon.ts';
 import { LINKS, SITE } from '../site.ts';
 
 /** /products: every product, one card each. */
 @Component({
   selector: 'gw-products',
-  imports: [RouterLink],
+  imports: [Icon, RouterLink],
   template: `
     <section class="page-head">
       <h1>Products</h1>
@@ -18,6 +19,7 @@ import { LINKS, SITE } from '../site.ts';
     <div class="grid products">
       @for (product of products; track product.id) {
         <a class="card link-card" [routerLink]="product.id">
+          <span class="card-icon"><gw-icon [name]="product.icon" [size]="22" /></span>
           <h2>{{ product.name }}</h2>
           <p>{{ product.tagline }}</p>
           <span class="more">How it works</span>

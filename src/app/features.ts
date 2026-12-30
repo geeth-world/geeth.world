@@ -27,6 +27,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
       { title: 'Your own sign-in address', text: 'Show the sign-in page at an address of yours, such as login.yourapp.com, after a DNS check.', guide: 'guides/custom-domain' },
       { title: 'Google, Microsoft and other providers', text: 'Let people continue with the account they already have, while you keep control of access in one place.', guide: 'guides/federation' },
       { title: 'Pop-up and embedded login', text: 'Sign in from a pop-up window, or, if you accept the extra risk, from a form inside your own app.', guide: 'guides/popup-and-embedded-login' },
+      { title: 'Help and self-service for your people', text: 'An account page with every app a person can open, where they are signed in (with sign-out for other devices), and their password, passkeys and two-step verification. An authenticator app approves sign-ins by phone, and a help page you can share explains it all.', guide: 'guides/account-help' },
     ],
   },
   {
@@ -72,6 +73,8 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
       { title: 'Sign-in SDK', text: 'A Node package that signs people in on your backend and keeps tokens out of the browser, and a browser package for Angular and any other framework.', guide: 'guides/sso-sdk' },
       { title: 'Roles and permissions SDK', text: 'can() on routes and in templates, in the backend and the browser, from the same permissions you manage in the console.', guide: 'guides/rbac-sdk' },
       { title: 'Step-by-step integration', text: 'A Node backend and an Angular front end, from registering the app to the first signed-in page.', guide: 'guides/integrating-web-apps' },
+      { title: 'Four ways to add an app', text: 'Guided setup with code to copy, pasting SAML metadata, the catalogue of ready-made apps, or the full form. All of them apply the same rules, and none skips a check.', guide: 'guides/adding-apps' },
+      { title: 'Every error explained', text: 'Each error code from the APIs and SDKs, what it means and what to do, from sign-in redirects to route guards and shared links.', guide: 'guides/errors' },
       { title: 'Any language', text: 'Python, Java, C# and Go examples with standard OpenID Connect libraries, and a token reference for verifying tokens anywhere.', guide: 'guides/other-languages' },
     ],
   },
@@ -80,7 +83,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     title: 'Software and automation',
     lead: 'Identities for software, and accounts that follow your HR system.',
     features: [
-      { title: 'Service accounts', text: 'Identities for scripts and services, with a licence per app like a person and API keys instead of a password.', guide: 'guides/service-accounts' },
+      { title: 'Service accounts', text: 'Identities for scripts and services, with a licence per app like a person and API keys instead of a password. An app that is only an API gets its callers from its own page: add a program and copy its key.', guide: 'guides/service-accounts' },
       { title: 'Machine-to-machine', text: 'Services get tokens of their own to call your APIs, and your APIs check them.', guide: 'guides/machine-to-machine' },
       { title: 'SCIM provisioning', text: 'Create, change and remove accounts from your directory or HR system with SCIM 2.0, and invite people by email.', guide: 'guides/provisioning' },
       { title: 'Accounts in Slack, Jira and other apps', text: 'When people get access to an outside app, geeth.world creates their account there, keeps it up to date, and switches it off when they lose access.', guide: 'guides/automatic-accounts' },

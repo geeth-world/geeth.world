@@ -6,6 +6,7 @@ import { about } from '../about.ts';
 import { POSTS } from '../blog/made/index.ts';
 import { COMPANY, FAMILY, ORGANIZATION } from '../family.ts';
 import { Globe } from '../parts/globe.ts';
+import { Icon } from '../parts/icon.ts';
 import { PRODUCTS } from '../products.ts';
 import { FREE_PLAN, LINKS, SITE } from '../site.ts';
 
@@ -13,7 +14,7 @@ const APP_TYPES = ['Web apps', 'Single-page apps', 'Mobile apps', 'Desktop apps'
 
 @Component({
   selector: 'gw-home',
-  imports: [Globe, RouterLink],
+  imports: [Globe, Icon, RouterLink],
   template: `
     <!-- A tall stage with a sticky scene: scrolling turns the globe and moves the words (progress 0 to 1, as --p). -->
     <section class="hero-stage" #stage [style.--p]="progress()">
@@ -79,6 +80,7 @@ app.use(sso.middleware());</code></pre></div>
       <div class="grid">
         @for (product of products; track product.id) {
           <a class="card link-card" [routerLink]="'/products/' + product.id">
+            <span class="card-icon"><gw-icon [name]="product.icon" [size]="22" /></span>
             <h3>{{ product.name }}</h3>
             <p>{{ product.tagline }}</p>
             <span class="more">How it works</span>
