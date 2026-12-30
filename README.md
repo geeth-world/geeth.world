@@ -120,8 +120,14 @@ a guide in guru or the theme changes; until then the published website stays as 
 CI (`.github/workflows/ci.yml`) needs no secrets either: it checks the npm packages for known security problems and
 that `site/` is complete. If the optional secrets `GURU_TOKEN` and `THEME_TOKEN` (read-only tokens for guru and the
 theme, as Actions and Dependabot secrets, with the variable `THEME_REF` for the theme's branch) are ever set, it also
-builds every page, and Dependabot pull requests merge themselves after that build. Without them, Dependabot pull
-requests stay open: build them with `npm run pages` before merging. CodeQL skips `site/` and scans the sources.
+builds every page, and Dependabot pull requests merge themselves after that build. CodeQL skips `site/` and scans the
+sources.
+
+Dependabot here updates only the GitHub Actions pins. It cannot update the npm packages: `package.json` installs Geeth
+Theme from `../libs/ts/internal/theme`, which exists only in the main project (Dependabot reports
+`path_dependencies_not_reachable`). Update them in the main project: `npm outdated`, `npm install <package>@<version>`,
+`npm run pages`, then commit `package.json`, `package-lock.json` and `site/`. CI's `npm audit` still flags known
+security problems in the lock file on every push.
 
 This project is public, while the main project is private, so its CI is its own instead of the main project's shared
 test workflow: GitHub does not let a public project use a workflow from a private one.

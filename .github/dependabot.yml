@@ -1,32 +1,9 @@
-# Dependabot: weekly, grouped dependency updates (security updates also come as soon as an
-# advisory is published, once "Dependabot security updates" is on in the repository settings).
+# Dependabot: weekly updates of the GitHub Actions pins only.
+# No npm updates here: package.json installs Geeth Theme from ../libs/ts/internal/theme, a folder that exists only in the
+# private main project, so Dependabot cannot resolve it (path_dependencies_not_reachable) and every npm run fails.
+# The website's npm packages are updated in the main project instead (npm outdated, then npm run pages; README).
 version: 2
 updates:
-  - package-ecosystem: npm
-    directories:
-      - '/'
-    schedule:
-      interval: weekly
-      day: monday
-      time: '05:00'
-      timezone: Etc/UTC
-    # New versions wait a few days before a pull request (most malicious releases are pulled sooner).
-    cooldown:
-      default-days: 5
-    open-pull-requests-limit: 5
-    # Angular 22 supports TypeScript 6.0 only: take a TypeScript major with the Angular major that supports it.
-    ignore:
-      - dependency-name: typescript
-        update-types: ['version-update:semver-major']
-      # Same versions as the sign-in pages (security test site-plugin-compromise); sso skips jsdom 31.1+ for now.
-      - dependency-name: jsdom
-        versions: ['>=31.1.0']
-    groups:
-      angular:
-        patterns: ['@angular/*', '@angular-devkit/*', '@schematics/angular']
-      minor-and-patch:
-        patterns: ['*']
-        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:
