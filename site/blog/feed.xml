@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>geeth.world blog</title>
+    <link>https://geeth.world/blog</link>
+    <atom:link href="https://geeth.world/blog/feed.xml" rel="self" type="application/rss+xml" />
+    <description>How geeth.world is built: single sign-on, access control and keeping apps safe.</description>
+    <language>en</language>
+    <item>
+      <title>Apps that ask before they start</title>
+      <link>https://geeth.world/blog/apps-that-ask-before-they-start</link>
+      <guid isPermaLink="true">https://geeth.world/blog/apps-that-ask-before-they-start</guid>
+      <pubDate>Tue, 29 Dec 2026 12:00:00 GMT</pubDate>
+      <description>Why every geeth.world app server needs a start key from the console, and how kill and auto-shutdown make a copied app useless.</description>
+      <category>app protection</category>
+      <category>start keys</category>
+      <category>security</category>
+    </item>
+    <item>
+      <title>One theme for a whole company</title>
+      <link>https://geeth.world/blog/one-theme-for-a-whole-company</link>
+      <guid isPermaLink="true">https://geeth.world/blog/one-theme-for-a-whole-company</guid>
+      <pubDate>Tue, 29 Dec 2026 12:00:00 GMT</pubDate>
+      <description>Every GEETH app, from the geeth.world console to this website, wears Geeth Theme. We checked all 119 themes, in light and dark, so text stays readable in every one.</description>
+      <category>design</category>
+      <category>accessibility</category>
+      <category>engineering</category>
+    </item>
+    <item>
+      <title>Resources that find themselves</title>
+      <link>https://geeth.world/blog/resources-that-find-themselves</link>
+      <guid isPermaLink="true">https://geeth.world/blog/resources-that-find-themselves</guid>
+      <pubDate>Tue, 29 Dec 2026 12:00:00 GMT</pubDate>
+      <description>Instead of typing every URL into an access-control console, geeth.world apps report the routes they serve and the permissions they check, so nothing is left unprotected.</description>
+      <category>RBAC</category>
+      <category>permissions</category>
+      <category>developers</category>
+    </item>
+    <item>
+      <title>Shared links you can take back</title>
+      <link>https://geeth.world/blog/shared-links-you-can-take-back</link>
+      <guid isPermaLink="true">https://geeth.world/blog/shared-links-you-can-take-back</guid>
+      <pubDate>Tue, 29 Dec 2026 12:00:00 GMT</pubDate>
+      <description>How geeth.world share links work: public, email or one-time-code links, snapshot or live content, permissions on every link, and revoking at any time.</description>
+      <category>shared links</category>
+      <category>security</category>
+      <category>product</category>
+    </item>
+    <item>
+      <title>Turn someone off once, everywhere</title>
+      <link>https://geeth.world/blog/turn-someone-off-everywhere</link>
+      <guid isPermaLink="true">https://geeth.world/blog/turn-someone-off-everywhere</guid>
+      <pubDate>Tue, 29 Dec 2026 12:00:00 GMT</pubDate>
+      <description>When an admin signs someone out or turns them off, every app they use should know at once. How geeth.world reaches running apps, and what the SDK does with a 401.</description>
+      <category>single sign-on</category>
+      <category>security</category>
+      <category>developers</category>
+    </item>
+  </channel>
+</rss>

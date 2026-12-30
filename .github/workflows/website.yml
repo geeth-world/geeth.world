@@ -1,14 +1,15 @@
-# Builds the website with the newest guides from guru and puts it online with GitHub Pages.
-# The site, guru and Geeth Theme are checked out side by side, as in the main project of geeth.world:
-#   geeth.world/   guru.geeth.world/   libs/ts/internal/theme/
+# Puts the website online with GitHub Pages. It needs no secrets.
+# The pages are built on a developer's machine inside the main project, where guru and Geeth Theme sit beside this
+# folder (`npm run pages`), and the finished files are committed in site/. guru and the theme are private, and the
+# theme may not be copied into this public project, so only the finished website (what every visitor downloads
+# anyway) is here. This workflow fits the finished files to where Pages serves them and publishes them.
 # Actions are pinned by commit, as in every other workflow here; Dependabot moves the pins.
 name: website
 
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: '23 4 * * *' # guru is a project of its own and changes without this one.
+    paths: ['site/**', 'tools/online.ts', '.github/workflows/website.yml']
   workflow_dispatch:
 
 permissions:
@@ -23,56 +24,29 @@ concurrency:
 jobs:
   website:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.online.outputs.page_url }}
     steps:
-      - name: Check the tokens
-        env:
-          GURU_TOKEN: ${{ secrets.GURU_TOKEN }}
-          THEME_TOKEN: ${{ secrets.THEME_TOKEN }}
-        run: |
-          missing=""
-          [ -z "$GURU_TOKEN" ] && missing="$missing GURU_TOKEN"
-          [ -z "$THEME_TOKEN" ] && missing="$missing THEME_TOKEN"
-          if [ -n "$missing" ]; then
-            echo "::error::These secrets are missing:$missing. The README says how to make them, under Put it online."
-            exit 1
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: geeth.world
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: geeth-world/guru.geeth.world
-          token: ${{ secrets.GURU_TOKEN }}
-          path: guru.geeth.world
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: geeth-core/theme
-          ref: ${{ vars.THEME_REF || 'main' }}
-          token: ${{ secrets.THEME_TOKEN }}
-          path: libs/ts/internal/theme
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: geeth.world/package-lock.json
-      - run: npm ci --no-audit --no-fund
-        working-directory: geeth.world
-      - run: npm run build
-        working-directory: geeth.world
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         id: pages
-      # Until geeth.world leads here, the website is in a folder of geeth-world.github.io.
-      - run: npm run online
-        working-directory: geeth.world
+      # The folder Pages serves from (/geeth.world/ on github.io, / once a custom domain is on) is read on every run,
+      # so the first run after switching the domain on builds for the domain's root.
+      - name: Fit the pages to where they are served
+        run: |
+          rm -rf out && cp -r site out
+          node tools/online.ts
         env:
+          SITE_DIR: out
           BASE: ${{ steps.pages.outputs.base_path }}/
           SITE_URL: ${{ steps.pages.outputs.base_url }}
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: geeth.world/dist/website/browser
+          path: out
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: online

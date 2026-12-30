@@ -104,27 +104,27 @@ everywhere: only write what the product does.
 
 ## Put it online (GitHub Pages)
 
-`.github/workflows/website.yml` builds the website on every push to `main`, once a day (guru changes
-on its own) and when started by hand, and puts it on GitHub Pages. It checks out this project, guru and
-the theme side by side, as in the main project. guru and the theme are private, so it needs two
-**secrets** (Settings → Secrets and variables → Actions):
+GitHub Pages needs **no secrets**. The website is built on your machine inside the main project, where guru and
+Geeth Theme sit beside this folder, and the finished files are committed in `site/`:
 
-| Secret | A fine-grained token with |
-| --- | --- |
-| `GURU_TOKEN` | Contents: read-only, on `geeth-world/guru.geeth.world` |
-| `THEME_TOKEN` | Contents: read-only, on `geeth-core/theme` (a separate token: it belongs to another owner) |
+```sh
+npm run pages      # builds every page, then copies dist/website/browser to site/
+git add site && git commit -m "Website: …" && git push
+```
 
-Add both secrets **twice**: as Actions secrets (for the website and CI workflows) and as **Dependabot**
-secrets (Settings → Secrets and variables → Dependabot), because Dependabot's pull requests cannot read
-Actions secrets and their CI build needs guru and the theme too. One classic token with the `repo` scope,
-from an account that can read both projects, can be used for both secrets.
+`.github/workflows/website.yml` runs when `site/` changes (or by hand) and publishes it. guru and the theme are
+private, and the theme is proprietary (its NOTICE forbids copying it), so this public project holds only the
+finished website, which every visitor downloads anyway. Run `npm run pages` and commit `site/` whenever a page,
+a guide in guru or the theme changes; until then the published website stays as it was.
 
-The variable `THEME_REF` (Settings → Secrets and variables → Actions → Variables) picks the theme's branch
-or commit (default `main`); set it to `add-app-stylesheet` until the theme's `main` has the app stylesheet.
+CI (`.github/workflows/ci.yml`) needs no secrets either: it checks the npm packages for known security problems and
+that `site/` is complete. If the optional secrets `GURU_TOKEN` and `THEME_TOKEN` (read-only tokens for guru and the
+theme, as Actions and Dependabot secrets, with the variable `THEME_REF` for the theme's branch) are ever set, it also
+builds every page, and Dependabot pull requests merge themselves after that build. Without them, Dependabot pull
+requests stay open: build them with `npm run pages` before merging. CodeQL skips `site/` and scans the sources.
 
-This project is public, while the main project is private, so its CI (`.github/workflows/ci.yml`) builds the
-website itself instead of calling the main project's shared test workflow: GitHub does not let a public
-project use a workflow from a private one.
+This project is public, while the main project is private, so its CI is its own instead of the main project's shared
+test workflow: GitHub does not let a public project use a workflow from a private one.
 
 Then:
 
@@ -133,12 +133,12 @@ Then:
 3. At the DNS provider: `A` records for `geeth.world` to `185.199.108.153`, `185.199.109.153`,
    `185.199.110.153` and `185.199.111.153`, and a `CNAME` for `www` to `geeth-world.github.io`.
 
-Until the domain points here, the website is at `https://geeth-world.github.io/geeth.world/`:
-`npm run online` rewrites the base address for that folder and writes `404.html` and `.nojekyll`.
+Until the domain points here, the website is at `https://geeth-world.github.io/geeth.world/`: the workflow
+rewrites the base address of a copy of `site/` for that folder (`tools/online.ts`) and writes `404.html` and `.nojekyll`.
 The workflow reads the folder (or `/` once the custom domain is on) from GitHub Pages on every run, so the first run
 after switching the domain on builds for the domain's root; until a run happens, the old folder build keeps loading
 styles and scripts from `/geeth.world/` and the pages look unstyled. Run the workflow by hand (Actions → website →
-Run workflow) right after step 2, or wait for its daily run. Redirect pages (such as `/docs`) are pointed into the
+Run workflow) right after step 2. Redirect pages (such as `/docs`) are pointed into the
 folder too.
 
 Instead of Pages, `Dockerfile` in this folder serves the same files (`docker compose up --build`, needs

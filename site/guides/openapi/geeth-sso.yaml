@@ -1,0 +1,380 @@
+openapi: 3.1.0
+info:
+  title: geeth.world SSO, app-facing HTTP APIs
+  version: "1.0.0"
+  description: "The standard endpoints your apps and services call: OpenID Connect and OAuth 2.0, share links, SCIM 2.0 provisioning and dynamic client registration. Console and admin routes are not part of this file. Written by hand; a test checks it against the server's route table."
+servers:
+  - url: https://sso-api.geeth.world
+    description: The issuer
+paths:
+  /.well-known/openid-configuration:
+    get:
+      summary: OpenID Connect discovery document
+      operationId: discovery
+      security: []
+      responses:
+        "200": { description: "The provider metadata", content: { application/json: { schema: { type: object } } } }
+  /.well-known/jwks.json:
+    get:
+      summary: The public keys that sign tokens (JWKS)
+      operationId: jwks
+      security: []
+      responses:
+        "200": { description: "A JSON Web Key Set", content: { application/json: { schema: { type: object, required: [keys], properties: { keys: { type: array, items: { type: object } } } } } } }
+  /authorize:
+    get:
+      summary: Start a sign-in in the browser (authorization code with PKCE)
+      operationId: authorize
+      security: []
+      parameters:
+        - { name: response_type, in: query, required: true, schema: { type: string, enum: [code] } }
+        - { name: client_id, in: query, required: true, schema: { type: string } }
+        - { name: redirect_uri, in: query, required: true, schema: { type: string, format: uri } }
+        - { name: scope, in: query, required: true, schema: { type: string, example: openid profile email } }
+        - { name: state, in: query, required: true, schema: { type: string, maxLength: 512 } }
+        - { name: nonce, in: query, required: true, schema: { type: string, maxLength: 512 } }
+        - { name: code_challenge, in: query, required: true, schema: { type: string } }
+        - { name: code_challenge_method, in: query, required: true, schema: { type: string, enum: [S256] } }
+        - { name: acr_values, in: query, schema: { type: string, example: "2" } }
+        - { name: max_age, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: prompt, in: query, schema: { type: string, enum: [none, login, create] } }
+        - { name: request_uri, in: query, schema: { type: string } }
+      responses:
+        "302": { description: "Redirect to the sign-in page, or back to redirect_uri with code and iss (or error)" }
+        "400": { description: "Invalid request", content: { application/json: { schema: { $ref: "#/components/schemas/OAuthError" } } } }
+  /par:
+    post:
+      summary: Push the authorization request (RFC 9126)
+      operationId: par
+      security: [{ clientBasic: [] }]
+      requestBody: { required: true, content: { application/x-www-form-urlencoded: { schema: { type: object } } } }
+      responses:
+        "201": { description: "The request was stored", content: { application/json: { schema: { type: object, required: [request_uri, expires_in], properties: { request_uri: { type: string }, expires_in: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/OAuthError" }
+        "401": { $ref: "#/components/responses/OAuthError" }
+  /token:
+    post:
+      summary: Exchange a code, refresh token, device code or client credentials for tokens
+      operationId: token
+      security: [{ clientBasic: [] }, {}]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type]
+              properties:
+                grant_type: { type: string, enum: [authorization_code, refresh_token, "urn:ietf:params:oauth:grant-type:device_code", client_credentials] }
+                code: { type: string }
+                redirect_uri: { type: string }
+                code_verifier: { type: string }
+                refresh_token: { type: string }
+                device_code: { type: string }
+                scope: { type: string }
+                resource: { type: string }
+                audience: { type: string }
+                client_id: { type: string }
+                client_assertion_type: { type: string }
+                client_assertion: { type: string }
+      responses:
+        "200": { description: "Tokens", content: { application/json: { schema: { $ref: "#/components/schemas/TokenResponse" } } } }
+        "400": { $ref: "#/components/responses/OAuthError" }
+        "401": { $ref: "#/components/responses/OAuthError" }
+  /userinfo:
+    get:
+      summary: The signed-in person's claims
+      operationId: userinfoGet
+      security: [{ bearer: [] }]
+      responses:
+        "200": { description: "Claims", content: { application/json: { schema: { type: object, required: [sub], properties: { sub: { type: string } } } } } }
+        "401": { description: "Invalid token (WWW-Authenticate set)" }
+    post:
+      summary: The same as GET
+      operationId: userinfoPost
+      security: [{ bearer: [] }]
+      responses:
+        "200": { description: "Claims", content: { application/json: { schema: { type: object } } } }
+        "401": { description: "Invalid token" }
+  /introspect:
+    post:
+      summary: Is this token still good? (RFC 7662)
+      operationId: introspect
+      security: [{ clientBasic: [] }]
+      requestBody: { required: true, content: { application/x-www-form-urlencoded: { schema: { type: object, required: [token], properties: { token: { type: string }, token_type_hint: { type: string } } } } } }
+      responses:
+        "200": { description: "Either active false, or active true with the token claims", content: { application/json: { schema: { type: object, required: [active], properties: { active: { type: boolean } } } } } }
+        "401": { $ref: "#/components/responses/OAuthError" }
+  /revoke:
+    post:
+      summary: Revoke a token (RFC 7009)
+      operationId: revoke
+      security: [{ clientBasic: [] }]
+      requestBody: { required: true, content: { application/x-www-form-urlencoded: { schema: { type: object, required: [token], properties: { token: { type: string }, token_type_hint: { type: string } } } } } }
+      responses:
+        "200": { description: "Always 200 for an authenticated client" }
+        "401": { $ref: "#/components/responses/OAuthError" }
+  /device_authorization:
+    post:
+      summary: Start the device flow (RFC 8628)
+      operationId: deviceAuthorization
+      security: []
+      requestBody: { required: true, content: { application/x-www-form-urlencoded: { schema: { type: object, required: [client_id], properties: { client_id: { type: string }, scope: { type: string } } } } } }
+      responses:
+        "200": { description: "Codes to show the person", content: { application/json: { schema: { type: object, required: [device_code, user_code, verification_uri, expires_in], properties: { device_code: { type: string }, user_code: { type: string }, verification_uri: { type: string }, verification_uri_complete: { type: string }, expires_in: { type: integer }, interval: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/OAuthError" }
+  /logout:
+    get:
+      summary: End the session (OpenID Connect RP-initiated logout)
+      operationId: endSession
+      security: []
+      parameters:
+        - { name: id_token_hint, in: query, schema: { type: string } }
+        - { name: client_id, in: query, schema: { type: string } }
+        - { name: post_logout_redirect_uri, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+      responses:
+        "302": { description: "Redirect after the session ended" }
+  /saml/metadata:
+    get:
+      summary: SAML identity provider metadata
+      operationId: samlMetadata
+      security: []
+      responses:
+        "200": { description: "SAML metadata", content: { application/samlmetadata+xml: { schema: { type: string } } } }
+  /share/create:
+    post:
+      summary: Create a share link for an item
+      operationId: shareCreate
+      security: [{ clientBasic: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ShareInput" } } } }
+      responses:
+        "200": { description: "The link, with its URL (only now)", content: { application/json: { schema: { $ref: "#/components/schemas/ShareLink" } } } }
+        "403": { $ref: "#/components/responses/ShareError" }
+        "429": { $ref: "#/components/responses/ShareError" }
+  /share/update:
+    post:
+      summary: Change a link's title, content, audience or expiry (same URL)
+      operationId: shareUpdate
+      security: [{ clientBasic: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string }, title: { type: string }, snapshot: {}, audience: { type: string }, emails: { type: array, items: { type: string } }, expiresIn: { type: string } } } } } }
+      responses:
+        "200": { description: "The updated link", content: { application/json: { schema: { $ref: "#/components/schemas/ShareLink" } } } }
+        "403": { $ref: "#/components/responses/ShareError" }
+        "404": { $ref: "#/components/responses/ShareError" }
+  /share/list:
+    post:
+      summary: The signed-in person's links in this app
+      operationId: shareList
+      security: [{ clientBasic: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { type: { type: string }, id: { type: string } } } } } }
+      responses:
+        "200": { description: "Links", content: { application/json: { schema: { type: object, properties: { links: { type: array, items: { $ref: "#/components/schemas/ShareLink" } } } } } } }
+  /share/revoke:
+    post:
+      summary: Revoke a link
+      operationId: shareRevoke
+      security: [{ clientBasic: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
+      responses:
+        "200": { description: "Revoked" }
+        "404": { $ref: "#/components/responses/ShareError" }
+  /share/resolve:
+    post:
+      summary: Open a link token for a visitor
+      operationId: shareResolve
+      security: [{ clientBasic: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [token], properties: { token: { type: string }, viewer: { type: string }, viewerIp: { type: string }, returnTo: { type: string } } } } } }
+      responses:
+        "200": { description: "The content, or a verify step for named people", content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/ShareError" }
+        "404": { $ref: "#/components/responses/ShareError" }
+        "429": { $ref: "#/components/responses/ShareError" }
+  /share/redeem:
+    post:
+      summary: Turn the one-time code from the verify page into a viewer session
+      operationId: shareRedeem
+      security: [{ clientBasic: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code], properties: { code: { type: string } } } } } }
+      responses:
+        "200": { description: "A viewer session", content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/ShareError" }
+  /scim/v2/tenants/{projectId}/ServiceProviderConfig:
+    servers: [{ url: "https://admin.geeth.world" }]
+    get:
+      summary: SCIM service provider configuration
+      operationId: scimServiceProviderConfig
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+      responses:
+        "200": { description: "Configuration", content: { application/scim+json: { schema: { type: object } } } }
+        "401": { $ref: "#/components/responses/ScimError" }
+  /scim/v2/tenants/{projectId}/Users:
+    servers: [{ url: "https://admin.geeth.world" }]
+    get:
+      summary: List users
+      operationId: scimUsersList
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }, { name: filter, in: query, schema: { type: string } }, { name: startIndex, in: query, schema: { type: integer } }, { name: count, in: query, schema: { type: integer } }]
+      responses:
+        "200": { description: "A ListResponse", content: { application/scim+json: { schema: { type: object } } } }
+        "401": { $ref: "#/components/responses/ScimError" }
+    post:
+      summary: Create a user
+      operationId: scimUsersCreate
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+      requestBody: { required: true, content: { application/scim+json: { schema: { type: object, required: [userName], properties: { userName: { type: string, format: email } } } } } }
+      responses:
+        "201": { description: "Created", content: { application/scim+json: { schema: { type: object } } } }
+        "409": { $ref: "#/components/responses/ScimError" }
+  /scim/v2/tenants/{projectId}/Users/{id}:
+    servers: [{ url: "https://admin.geeth.world" }]
+    get:
+      summary: Read a user
+      operationId: scimUserGet
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }, { $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { description: "The user", content: { application/scim+json: { schema: { type: object } } } }
+        "404": { $ref: "#/components/responses/ScimError" }
+    put:
+      summary: Replace a user
+      operationId: scimUserPut
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }, { $ref: "#/components/parameters/ResourceId" }]
+      requestBody: { required: true, content: { application/scim+json: { schema: { type: object } } } }
+      responses:
+        "200": { description: "The user", content: { application/scim+json: { schema: { type: object } } } }
+    patch:
+      summary: Change a user (PatchOp)
+      operationId: scimUserPatch
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }, { $ref: "#/components/parameters/ResourceId" }]
+      requestBody: { required: true, content: { application/scim+json: { schema: { type: object } } } }
+      responses:
+        "200": { description: "The user", content: { application/scim+json: { schema: { type: object } } } }
+    delete:
+      summary: Disable and remove a user
+      operationId: scimUserDelete
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }, { $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "204": { description: "Deleted" }
+  /scim/v2/tenants/{projectId}/Groups:
+    servers: [{ url: "https://admin.geeth.world" }]
+    get:
+      summary: List groups
+      operationId: scimGroupsList
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+      responses:
+        "200": { description: "A ListResponse", content: { application/scim+json: { schema: { type: object } } } }
+    post:
+      summary: Create a group
+      operationId: scimGroupsCreate
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+      requestBody: { required: true, content: { application/scim+json: { schema: { type: object, required: [displayName], properties: { displayName: { type: string } } } } } }
+      responses:
+        "201": { description: "Created", content: { application/scim+json: { schema: { type: object } } } }
+  /scim/v2/tenants/{projectId}/Groups/{id}:
+    servers: [{ url: "https://admin.geeth.world" }]
+    get:
+      summary: Read a group
+      operationId: scimGroupGet
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }, { $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "200": { description: "The group", content: { application/scim+json: { schema: { type: object } } } }
+    put:
+      summary: Replace a group
+      operationId: scimGroupPut
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }, { $ref: "#/components/parameters/ResourceId" }]
+      requestBody: { required: true, content: { application/scim+json: { schema: { type: object } } } }
+      responses:
+        "200": { description: "The group", content: { application/scim+json: { schema: { type: object } } } }
+    patch:
+      summary: Change a group (PatchOp)
+      operationId: scimGroupPatch
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }, { $ref: "#/components/parameters/ResourceId" }]
+      requestBody: { required: true, content: { application/scim+json: { schema: { type: object } } } }
+      responses:
+        "200": { description: "The group", content: { application/scim+json: { schema: { type: object } } } }
+    delete:
+      summary: Delete a group
+      operationId: scimGroupDelete
+      security: [{ scimToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ProjectId" }, { $ref: "#/components/parameters/ResourceId" }]
+      responses:
+        "204": { description: "Deleted" }
+  /api/public/register:
+    servers: [{ url: "https://admin.geeth.world" }]
+    post:
+      summary: Register an app (RFC 7591) with a one-time registration token
+      operationId: register
+      security: [{ registrationToken: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [client_name, redirect_uris], properties: { client_name: { type: string }, redirect_uris: { type: array, items: { type: string, format: uri } } } } } } }
+      responses:
+        "201": { description: "The app, waiting for approval in the console", content: { application/json: { schema: { type: object, required: [client_id], properties: { client_id: { type: string }, client_secret: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/OAuthError" }
+        "401": { description: "No valid registration token; nothing was created" }
+components:
+  securitySchemes:
+    clientBasic: { type: http, scheme: basic, description: "client_id and client_secret (a service account's id and secret work the same; private-key JWT is also accepted on /token)" }
+    bearer: { type: http, scheme: bearer, description: "An access token (or DPoP-bound with the DPoP scheme)" }
+    scimToken: { type: http, scheme: bearer, description: "A SCIM token (sso_sc_...) made in the console, valid for one project" }
+    registrationToken: { type: http, scheme: bearer, description: "A one-time registration token (sso_rg_...) made in the console" }
+  parameters:
+    ProjectId: { name: projectId, in: path, required: true, schema: { type: string } }
+    ResourceId: { name: id, in: path, required: true, schema: { type: string } }
+  responses:
+    OAuthError: { description: "An OAuth error", content: { application/json: { schema: { $ref: "#/components/schemas/OAuthError" } } } }
+    ShareError: { description: "A share error", content: { application/json: { schema: { $ref: "#/components/schemas/ShareError" } } } }
+    ScimError: { description: "A SCIM error", content: { application/scim+json: { schema: { type: object, properties: { status: { type: string }, detail: { type: string } } } } } }
+  schemas:
+    OAuthError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, enum: [invalid_request, invalid_client, invalid_grant, unauthorized_client, unsupported_grant_type, invalid_scope, invalid_target, invalid_dpop_proof, access_denied, authorization_pending, slow_down, expired_token, temporarily_unavailable] }
+        error_description: { type: string }
+    ShareError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, enum: [sharing_not_allowed, too_many_requests, too_many_attempts, invalid_code, expired, invalid_return_to, not_found, invalid_request] }
+        error_description: { type: string }
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [Bearer, DPoP] }
+        expires_in: { type: integer }
+        id_token: { type: string }
+        refresh_token: { type: string }
+        scope: { type: string }
+    ShareInput:
+      type: object
+      required: [type, id, title, audience]
+      properties:
+        type: { type: string, maxLength: 64 }
+        id: { type: string, maxLength: 200 }
+        title: { type: string, maxLength: 200 }
+        mode: { type: string, enum: [snapshot, live] }
+        snapshot: {}
+        audience: { type: string }
+        emails: { type: array, maxItems: 50, items: { type: string, format: email } }
+        expiresIn: { type: string, example: 30d }
+    ShareLink:
+      type: object
+      properties:
+        id: { type: string }
+        type: { type: string }
+        title: { type: string }
+        state: { type: string, enum: [active, expired, revoked] }
+        url: { type: string }
+        expiresAt: { type: [string, "null"] }

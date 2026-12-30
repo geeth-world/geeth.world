@@ -1,0 +1,90 @@
+# geeth.world
+
+> geeth.world is single sign-on and access management for every app a company runs: hosted sign-in with passkeys and two-step verification, one sign-in across your own apps and SaaS tools (OpenID Connect, OAuth 2.1, SAML 2.0), roles, permissions and licences, apps that start only with a key from the console and can be stopped remotely, shared links that can be revoked, email and payments for your apps, SCIM provisioning, security scans and reports.
+
+geeth.world is made by GEETH (Geeth Limited Liability Co.), founded in 2024 in Waukesha, Wisconsin, USA. The free plan includes 3 projects, 10 apps per project and 1000 monthly active users. The admin console is at https://admin.geeth.world.
+
+## Products
+
+- [Sign-in and single sign-on for every app](https://geeth.world/products/single-sign-on): Hosted sign-in and single sign-on (SSO) for your own apps and SaaS tools: passkeys, MFA, OpenID Connect, OAuth 2.1 and SAML 2.0, with your brand.
+- [Roles, permissions and licences](https://geeth.world/products/access-control): Role-based access control (RBAC) for your apps: per-app roles and permissions, licences, groups, guests, and where-and-when rules that apply at once.
+- [Apps that run only when you say so](https://geeth.world/products/app-protection): Protect your app servers: start keys from the console, a live view of every running copy, remote kill, auto-shutdown and forced SDK security updates.
+- [Shared links you can take back](https://geeth.world/products/shared-links): Secure share links for your app: share an item publicly, with named email addresses or with one-time codes, snapshot or live, and revoke access at any time.
+- [Email for your apps, without mail code](https://geeth.world/products/email): Transactional email for your apps through SMTP, Amazon SES, SendGrid, Mailgun, Postmark or Resend, with verified domains, unsubscribe and bounce handling.
+- [Payments in a secure window](https://geeth.world/products/payments): Take payments in your app with Stripe, PayPal, bank payments through Plaid and Cash App Pay, in a secure window, with refunds and an audit trail.
+- [Provisioning, service accounts and machine-to-machine](https://geeth.world/products/automation): SCIM 2.0 provisioning from Microsoft Entra ID and Okta, invitations, accounts created in Slack and Jira, service accounts with API keys, and machine-to-machine tokens.
+- [Security scans, reports and the audit log](https://geeth.world/products/security): Security scans and attack simulation for your sites, sign-in reports with a world map and risky activity, and an audit log of every admin change.
+- [SDKs and APIs for developers](https://geeth.world/products/developers): Sign-in and RBAC SDKs for Node and Express, Angular, React and plain JavaScript, WebSocket and Socket.IO tickets, plus OpenID Connect examples for Python, Java, C# and Go.
+
+## Guides
+
+- [Guides](https://geeth.world/guides): Practical guides for the developers and admins of companies that use geeth.world, Geeth LLC's single sign-on and access management platform. People sign in once and are signed in to every app of your project.
+- [Help for end users](https://geeth.world/guides/account-help): For people who use apps that sign in with geeth.world. Your company's admins decide which of these options are turned on, so some may not apply to you. Admins: share this page with your users.
+- [Adding apps the easy way](https://geeth.world/guides/adding-apps): There are four ways to add an app to your project. All of them make the same kind of app, with the same rules as the full "Register an app" form: https redirect addresses, no wildcards, plain http only for localhost. Non
+- [Automatic accounts in Slack, Jira and other apps](https://geeth.world/guides/automatic-accounts): When people are given access to an outside app in your project, geeth.world can create their account there, keep it up to date, and switch it off when they lose access. You set it up once per app. It uses the app's SCIM 
+- [Billing and plans](https://geeth.world/guides/billing): Your organization pays geeth.world for the plan it is on. Only super admins of the organization can see and manage billing; admins and app admins do not see it. Any super admin can manage it, and the organization is bill
+- [Branding the sign-in page and your app's error pages](https://geeth.world/guides/branding): The hosted sign-in page can look like your app. Set it per app, with an optional project default that apps without their own settings use (admin console: the app's Sign-in page card, or Security policy → Sign-in page for
+- [Custom sign-in domain](https://geeth.world/guides/custom-domain): Serve the hosted sign-in page from your own name, such as login.yourapp.com.
+- [Developer hub: start here](https://geeth.world/guides/developers): Everything you need to add geeth.world sign-in, roles, permissions and licences to your own app, in any language.
+- [Email](https://geeth.world/guides/email): Your apps can send email without you writing any mail code. Email is provided by mailer.geeth.world and managed in the admin console, next to the rest of your sign-in settings.
+- [Errors](https://geeth.world/guides/errors): Every error code your app can receive from the geeth.world HTTP APIs and from the SDKs, with what it means and what to do. Look up the code in the error field of the JSON answer.
+- [Sign in with Google, Microsoft or another provider](https://geeth.world/guides/federation): Let people sign in to your apps with an account they already have: Google, Microsoft Entra ID, or any OpenID Connect provider such as Okta, Auth0, Keycloak or Ping. The sign-in page shows a Continue with ... button for e
+- [Getting started](https://geeth.world/guides/getting-started): How to set up geeth.world for your company: an account, a project, your first app, the security policy and your team. It takes a few minutes.
+- [Guests, and where and when an app can be used](https://geeth.world/guides/guest-sessions): Some apps let people do things before they sign in, like a shopper who fills a cart and signs in at checkout. geeth.world calls them guests. Each app can also limit the countries, regions, networks and hours it can be us
+- [Integrating web apps](https://geeth.world/guides/integrating-web-apps): Add "Sign in with geeth.world" to a web app. The Node backend uses @geeth/sso-api-ts; an Angular front end uses @geeth/sso-frontend-webapp-ts. Tokens stay on your server: the browser gets only an HttpOnly session cookie.
+- [Licences](https://geeth.world/guides/licences): A licence gives people access to several apps at once, in your project, the way one Microsoft 365 licence switches on Word, Excel and Teams together. You make a licence once (for example Business Pro), choose which apps 
+- [Running apps: Live, kill and auto-shutdown](https://geeth.world/guides/live-runtime): Every running copy of your app that uses a geeth.world SDK stays in touch with geeth.world while it runs. You see what it is doing, and it hears your commands at once: sign this person out, permissions changed, shut down
+- [Machine-to-machine access](https://geeth.world/guides/machine-to-machine): How a service (a job, a microservice, a script) calls your APIs with its own identity and no user, and how your APIs check the tokens they receive.
+- [Mobile, desktop, TV and command-line apps](https://geeth.world/guides/native-apps): How apps that run on people's own devices sign in with geeth.world: iOS and Android apps, React Native, Electron and other desktop apps, and TVs, consoles and command-line tools.
+- [Other languages](https://geeth.world/guides/other-languages): Short examples for checking a geeth.world access token and a permission in Python, Java, C# and Go. These are examples, not an official SDK: they are documentation, not packages. Use the JWT or OpenID Connect library you
+- [Payments](https://geeth.world/guides/payments): Your apps can take payments without you writing any payment code. Payments are provided by money.geeth.world and managed in the admin console, next to the rest of your sign-in settings.
+- [Permissions, roles, groups and licences](https://geeth.world/guides/permissions): How to decide who can do what in each of your apps, give access to many people at once, and ration an app with licence plans.
+- [Pop-up and embedded login](https://geeth.world/guides/popup-and-embedded-login): Two ways to make signing in feel like part of your app. Pop-up is as secure as the hosted page. Embedded is opt-in and less secure.
+- [Protocol reference](https://geeth.world/guides/protocol-reference): The standard endpoints of geeth.world, for any language or library. geeth.world is an OpenID Connect and OAuth 2.0 provider, a SAML 2.0 identity provider and a SCIM 2.0 server. Everything here is also in the machine-read
+- [User provisioning and invitations](https://geeth.world/guides/provisioning): Keep a project's people and groups up to date automatically from your HR system or identity provider (SCIM 2.0), or bring in a few people by email invitation.
+- [Roles and permissions SDK (RBAC)](https://geeth.world/guides/rbac-sdk): The RBAC SDKs answer one question: what may this user do? They check roles and permissions on your backend routes and in your Angular screens. Who the user is, signing in and licences are the Sign-in SDK.
+- [Reports and the world map](https://geeth.world/guides/reports): Reports in the admin console show how your project is used and whether anything looks wrong: who signs in, to which apps, from where in the world, what fails, and what changed.
+- [Resources, permissions and the auto-scan](https://geeth.world/guides/resources): A resource is a part of your app, usually a URL such as dashboard/reports. Each resource has permissions: what someone may do with it. Licences and roles then say who gets which permissions. This guide covers the resourc
+- [Security updates to the SDKs](https://geeth.world/guides/sdk-updates): When geeth.world fixes a security problem in one of its SDK packages, your app must install the fixed version. This guide says how you find out, how much time you have and what happens if you do not update. Updates that 
+- [Project security policy](https://geeth.world/guides/security-policy): Each project has a security policy: who can join, how people sign in, whether they need a second step, what passwords must look like and how long sessions last. Admins and the Super admin set it in the admin console unde
+- [Security scan](https://geeth.world/guides/security-scan): Security scan is part of the admin console (admin.geeth.world). A project's Super admin or an Admin runs it for the project and its apps and gets a vulnerability report. The report has a score, every finding grouped by a
+- [Service accounts](https://geeth.world/guides/service-accounts): A service account is an identity for software, not a person: a backend, a scheduled job or a build pipeline that needs to call one of your apps. It works like a user, except that it signs in with API keys instead of a pa
+- [Shared](https://geeth.world/guides/share-links): Shared (share links) lets a person in your app share one item (a chat, a report, a document) with someone who has no account, the way you share a chat in ChatGPT. The link opens a read-only page on your app's own address
+- [Single sign-on and the app catalogue](https://geeth.world/guides/single-sign-on): A project has one sign-in. When someone signs in to any app of the project, geeth.world keeps a project session in their browser, and every other app of the same project reuses it: your own apps, AWS, Microsoft 365 (Outl
+- [Sign-in SDK (SSO)](https://geeth.world/guides/sso-sdk): The sign-in SDKs do three things: sign people in and out, tell your app who the user is, and check licences. What a person may do inside your app (roles and permissions) is a separate package: see the Roles and permissio
+- [Starting your app with a start key](https://geeth.world/guides/starting-apps): Your app's backend needs three things to run: its client id, its client secret and, for apps that require it, a start key.
+- [Your team and admin roles](https://geeth.world/guides/team-and-admin-roles): The people who manage a project in the admin console are its team. They sign in with their own geeth.world developer account. They are not users of your apps, and the people who sign in to your apps can never open the co
+- [Token reference](https://geeth.world/guides/token-reference): Every claim in the tokens geeth.world issues, and how to check a token in any language. All example values here are made up.
+- [WebSockets and Socket.IO](https://geeth.world/guides/websockets): Add sign-in to live connections (chat, dashboards, notifications) with @geeth/sso-socket-ts. It builds on @geeth/sso-api-ts, works with any WebSocket server (ws, uWebSockets.js, Socket.IO, a plain Node upgrade handler) a
+
+## Trust center
+
+- [Trust center](https://geeth.world/trust): Geeth LLC builds and runs geeth.world, a single sign-on and access management platform. People sign in once and are signed in to every app that uses it. It is an OpenID Connect provider, OAuth 2.1 server and SAML 2.0 ide
+- [Compliance](https://geeth.world/trust/compliance): Geeth LLC is preparing for a SOC 2 audit of geeth.world.
+- [Data handling and retention](https://geeth.world/trust/data-handling): What geeth.world stores, where, for how long, and who can see it.
+- [Hosted vs embedded login](https://geeth.world/trust/hosted-vs-embedded-login): An app can sign people in in two ways. The hosted sign-in page is the default and the safer choice. The embedded form is optional, off for every app, and less secure. This page explains the difference so you can decide, 
+- [Responsible disclosure](https://geeth.world/trust/responsible-disclosure): If you find a security problem in geeth.world, please tell us. We will work with you to understand it and fix it.
+- [Security overview](https://geeth.world/trust/security-overview): How geeth.world protects accounts, tokens and data, and how Geeth LLC limits its own access. Every statement here describes what the platform does today.
+- [Request our SOC 2 report](https://geeth.world/trust/soc2-report): SOC 2 Type I/II audit: in preparation. There is no SOC 2 report yet, and we do not hold any other certification. When a report exists we will share it under NDA, and this page will say which type it is and the period it 
+- [Status](https://geeth.world/trust/status): There is no public status page yet. One is planned, showing the sign-in service, the admin tools and any incidents in progress, with their history.
+- [Sub-processors](https://geeth.world/trust/subprocessors): The outside services geeth.world uses to run, and what data each one sees. This list contains only services the platform actually calls. Where we have not chosen or confirmed a provider yet, the row says so.
+
+## Blog
+
+- [Apps that ask before they start](https://geeth.world/blog/apps-that-ask-before-they-start) (2026-12-29): Why every geeth.world app server needs a start key from the console, and how kill and auto-shutdown make a copied app useless.
+- [One theme for a whole company](https://geeth.world/blog/one-theme-for-a-whole-company) (2026-12-29): Every GEETH app, from the geeth.world console to this website, wears Geeth Theme. We checked all 119 themes, in light and dark, so text stays readable in every one.
+- [Resources that find themselves](https://geeth.world/blog/resources-that-find-themselves) (2026-12-29): Instead of typing every URL into an access-control console, geeth.world apps report the routes they serve and the permissions they check, so nothing is left unprotected.
+- [Shared links you can take back](https://geeth.world/blog/shared-links-you-can-take-back) (2026-12-29): How geeth.world share links work: public, email or one-time-code links, snapshot or live content, permissions on every link, and revoking at any time.
+- [Turn someone off once, everywhere](https://geeth.world/blog/turn-someone-off-everywhere) (2026-12-29): When an admin signs someone out or turns them off, every app they use should know at once. How geeth.world reaches running apps, and what the SDK does with a 401.
+
+## Company
+
+- [About GEETH](https://geeth.world/company): the company and its products.
+- [GEETH Consulting](https://geeth.consulting): Business and technology consulting from Waukesha, Wisconsin: GEETH connects businesses with experienced professionals and delivers technology solutions, from recruitment to software engineering.
+- [geethdb](https://geethdb.com): One database for every way you ask: SQL, document queries, big jobs and searches from the same data, in a single program for Windows, Linux and Mac.
+- [Geeth Design](undefined): A design studio in the browser: posters, documents, presentations, websites, games and precise CAD drawings on one canvas, with an AI partner and live teamwork.
+
+## Optional
+
+- [Full text of this website](https://geeth.world/llms-full.txt): every product page, guide and blog post in one file.
+- [Pricing](https://geeth.world/pricing), [Security](https://geeth.world/security), [Contact](https://geeth.world/contact)

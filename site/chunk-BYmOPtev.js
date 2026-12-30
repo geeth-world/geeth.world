@@ -1,0 +1,12 @@
+var e={title:`Custom sign-in domain`,html:`<p>Serve the hosted sign-in page from your own name, such as <code>login.yourapp.com</code>.</p><ol><li>In the admin console open the app, <strong>Sign-in page \u2192 Custom domains</strong>, and add the name.</li><li>Publish the DNS TXT record the console shows: name <code>_geeth-verification.login.yourapp.com</code>,
+value <code>geeth-verification=&lt;token&gt;</code>. Choose <strong>Verify</strong>. Only a verified domain is used.</li><li>Point a CNAME for <code>login.yourapp.com</code> at the geeth.world edge (the console shows the target).
+Certificates are issued automatically, only for domains that passed step 2.</li></ol><p>Nobody else can claim your name: the edge asks the auth server before it gets a certificate, and the
+auth server says yes only to verified domains. An unverified or removed name gets nothing.</p><h2 id="what-changes-and-what-does-not">What changes, and what does not</h2><ul><li><strong>The issuer stays <code>sso-api.geeth.world</code>.</strong> Your backend keeps using it for discovery, back-channel
+calls, token exchange and token validation. Only the browser steps (authorize and the sign-in
+page) move to your domain, so the tokens and their <code>iss</code> value are unchanged.</li><li><strong>Cookies and sessions are per domain.</strong> A sign-in on <code>login.yourapp.com</code> is a separate session from
+one on <code>sso.geeth.world</code>. Single sign-on works between apps that use the same sign-in domain.</li><li><strong>Passkeys do not work on a custom domain.</strong> A passkey is tied to the domain it was created on
+(the WebAuthn relying-party ID, <code>geeth.world</code>); browsers refuse it on <code>login.yourapp.com</code>, and
+passkeys created there would not work on geeth.world. The page does not offer passkeys on a
+custom domain, and apps that require security keys cannot use one. People can still use a password,
+an emailed code and a second step in an authenticator app.</li><li>A custom domain may be used by one app only, and you can have up to five per app.</li></ul><p>Passkeys on your own domain, with that domain as the relying-party ID, are possible later; today use
+the default domain if your users rely on passkeys.</p>`,headings:[{id:`what-changes-and-what-does-not`,text:`What changes, and what does not`,level:2}],summary:`Serve the hosted sign-in page from your own name, such as login.yourapp.com.`};export{e as default};

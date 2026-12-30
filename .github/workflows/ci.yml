@@ -1,9 +1,10 @@
-# CI for the website: builds every page (with guru and Geeth Theme checked out beside it, as in the main project)
-# and checks the npm packages for known security problems.
+# CI for the website. It needs no secrets.
+# Always: checks the npm packages for known security problems (from the lock file) and checks site/, the finished
+# website that `npm run pages` builds inside the main project and the website workflow publishes.
+# Only if the optional GURU_TOKEN and THEME_TOKEN secrets are set: builds every page here too, with guru and Geeth
+# Theme checked out beside it, as in the main project (both are private).
 # This project is public, so it cannot use the shared test workflow of the private main project: GitHub does
-# not let a public project call a workflow in a private one. The build is here instead.
-# guru and the theme are private: GURU_TOKEN and THEME_TOKEN must be set as Actions secrets and, for Dependabot's
-# pull requests, as Dependabot secrets too (see the README, under Put it online).
+# not let a public project call a workflow in a private one.
 name: CI
 
 on:
@@ -25,54 +26,60 @@ jobs:
     name: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      built: ${{ steps.tokens.outputs.built }}
     steps:
-      - name: Check the tokens
+      - name: Is a full build possible?
+        id: tokens
         env:
           GURU_TOKEN: ${{ secrets.GURU_TOKEN }}
           THEME_TOKEN: ${{ secrets.THEME_TOKEN }}
         run: |
-          missing=""
-          [ -z "$GURU_TOKEN" ] && missing="$missing GURU_TOKEN"
-          [ -z "$THEME_TOKEN" ] && missing="$missing THEME_TOKEN"
-          if [ -n "$missing" ]; then
-            echo "::error::These secrets are missing:$missing. Add them as Actions secrets and as Dependabot secrets (README, Put it online)."
-            exit 1
-          fi
+          if [ -n "$GURU_TOKEN" ] && [ -n "$THEME_TOKEN" ]; then echo "built=true" >> "$GITHUB_OUTPUT"
+          else echo "built=false" >> "$GITHUB_OUTPUT"; echo "::notice::No GURU_TOKEN/THEME_TOKEN: the pages are not built here (they are built with npm run pages)."; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: geeth.world
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Known security problems in the packages
+        run: npm audit --package-lock-only --audit-level=high
+        working-directory: geeth.world
+      - name: The finished website is there
+        working-directory: geeth.world
+        run: |
+          for f in index.html 404/index.html robots.txt sitemap.xml llms.txt; do
+            [ -f "site/$f" ] || { echo "::error::site/$f is missing: run npm run pages in the main project and commit site/"; exit 1; }
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.tokens.outputs.built == 'true'
         with:
           repository: geeth-world/guru.geeth.world
           token: ${{ secrets.GURU_TOKEN }}
           path: guru.geeth.world
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.tokens.outputs.built == 'true'
         with:
           repository: geeth-core/theme
           ref: ${{ vars.THEME_REF || 'main' }}
           token: ${{ secrets.THEME_TOKEN }}
           path: libs/ts/internal/theme
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: geeth.world/package-lock.json
       - run: npm ci --no-audit --no-fund
-        working-directory: geeth.world
-      - name: Known security problems in the packages
-        run: npm audit --audit-level=high
+        if: steps.tokens.outputs.built == 'true'
         working-directory: geeth.world
       - name: Build every page (stops on a broken link between guides)
+        if: steps.tokens.outputs.built == 'true'
         run: npm run build
         working-directory: geeth.world
 
-  # Dependabot pull requests merge themselves once the build passes, and their branch is deleted:
-  # the project keeps one branch, main. A failing update stays open for a person to look at.
-  # Write access is for this job only, and only on Dependabot's own pull requests.
+  # Dependabot pull requests merge themselves once the full build passes, and their branch is deleted:
+  # the project keeps one branch, main. Without the tokens nothing is built here, so they stay open for a person
+  # (who builds them with npm run pages in the main project). Write access is for this job only.
   dependabot-merge:
     name: merge (Dependabot)
     needs: test
-    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && github.repository_owner == 'geeth-world'
+    if: needs.test.outputs.built == 'true' && github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && github.repository_owner == 'geeth-world'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

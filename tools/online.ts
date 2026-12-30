@@ -4,7 +4,8 @@
 import { copyFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const site = join(import.meta.dirname, '..', 'dist', 'website', 'browser');
+// SITE_DIR: the folder of finished pages (the workflow uses a copy of site/); the build's own output by default.
+const site = process.env['SITE_DIR'] ? join(process.cwd(), process.env['SITE_DIR']) : join(import.meta.dirname, '..', 'dist', 'website', 'browser');
 const base = process.env['BASE'] || '/';
 if (!/^\/([\w.-]+\/)*$/.test(base)) throw new Error(`BASE has to begin and end with a slash: ${base}`);
 

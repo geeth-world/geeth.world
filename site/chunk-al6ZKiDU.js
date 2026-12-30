@@ -1,0 +1,17 @@
+var e={title:`Pop-up and embedded login`,html:`<p>Two ways to make signing in feel like part of your app. Pop-up is as secure as the hosted page.
+Embedded is opt-in and <a href="trust/hosted-vs-embedded-login">less secure</a>.</p><h2 id="pop-up-window">Pop-up window</h2><div class="code"><pre tabindex="0"><code>sso.login({ display: <span class="text">'popup'</span> });   <span class="note">// or sso.signup({ display: 'popup' })</span></code></pre><button type="button">Copy</button></div><p>The hosted page opens in a centred window over your app, and your app updates when the person is
+signed in. Everything is the normal sign-in, so passkeys and the address bar work. If the browser blocks
+the window the SDK falls back to the ordinary full-page redirect. <code>login()</code> returns a promise that
+resolves to <code>true</code> when the pop-up finished (or <code>false</code> for a redirect or a timeout); the window posts nothing
+sensitive, only a one-time note that sign-in ended, checked against your own origin and a random value
+your page generated. The session is the usual cookie of your backend; no token reaches the browser.</p><h2 id="embedded-login">Embedded login</h2><p>Turn it on per app: <strong>Access policy \u2192 Allow this app to show its own login form (less secure)</strong>.
+Read the warning; the admin console asks you to confirm, and the change is audited. Only your own apps
+with registered origins qualify (the origin of a registered redirect URL, including a local development address). It is refused for projects that require passkeys or security keys.</p><p>Steps, with the SDK's headless <code>embedded</code> functions (<code>@geeth/sso-frontend-webapp-ts</code>):</p><div class="code"><pre tabindex="0"><code><span class="word">const</span> flow = <span class="word">await</span> embedded.start({ clientId, redirectUri, apiOrigin: <span class="text">'https://sso-api.geeth.world'</span> });
+<span class="word">await</span> flow.submitEmail(<span class="text">'ana@example.com'</span>);
+<span class="word">const</span> step = <span class="word">await</span> flow.submitPassword(password);          <span class="note">// { status: 'complete' } or { status: 'mfa', methods }</span>
+<span class="word">const</span> done = step.status === <span class="text">'mfa'</span> ? <span class="word">await</span> flow.submitCode(<span class="text">'totp'</span>, code) : step;
+<span class="note">// done = { status: 'complete', code, state }: send code and flow.codeVerifier to YOUR backend</span></code></pre><button type="button">Copy</button></div><p>Your backend exchanges the code at <code>/token</code> with the code verifier (and the client secret for a
+confidential app), exactly as after a redirect. This is not the OAuth password grant; the app never
+receives tokens for a password. Sign-up (<code>flow.signUp(...)</code>) follows the app's registration setting.
+When a step needs the hosted page (a passkey, a set-up step, an expired password) the API answers
+<code>use_hosted_page</code>; redirect the person to the normal login.</p>`,headings:[{id:`pop-up-window`,text:`Pop-up window`,level:2},{id:`embedded-login`,text:`Embedded login`,level:2}],summary:`Two ways to make signing in feel like part of your app. Pop-up is as secure as the hosted page. Embedded is opt-in and less secure.`};export{e as default};
