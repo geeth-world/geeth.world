@@ -53,7 +53,7 @@ export class Company {
   protected readonly family = FAMILY;
 
   constructor() {
-    about(`Company${SUFFIX}`, `geeth.world is made by GEETH (${COMPANY.legalName}), founded in ${COMPANY.founded} in Milwaukee, Wisconsin, with GEETH Consulting, geethdb and Geeth Design.`, {
+    about(`Company${SUFFIX}`, `geeth.world is made by GEETH (${COMPANY.legalName}), founded in ${COMPANY.founded} in ${COMPANY.city}, Wisconsin, with GEETH Consulting, geethdb and Geeth Design.`, {
       ld: [crumbs(['Company', '/company']), { ...ORGANIZATION, '@type': 'Organization' }],
     });
   }

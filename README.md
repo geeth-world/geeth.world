@@ -135,6 +135,11 @@ Then:
 
 Until the domain points here, the website is at `https://geeth-world.github.io/geeth.world/`:
 `npm run online` rewrites the base address for that folder and writes `404.html` and `.nojekyll`.
+The workflow reads the folder (or `/` once the custom domain is on) from GitHub Pages on every run, so the first run
+after switching the domain on builds for the domain's root; until a run happens, the old folder build keeps loading
+styles and scripts from `/geeth.world/` and the pages look unstyled. Run the workflow by hand (Actions → website →
+Run workflow) right after step 2, or wait for its daily run. Redirect pages (such as `/docs`) are pointed into the
+folder too.
 
 Instead of Pages, `Dockerfile` in this folder serves the same files (`docker compose up --build`, needs
 the full main project; see docs/deployment.md, "Run one app with Docker"). Wherever it is served, send

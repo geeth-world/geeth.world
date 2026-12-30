@@ -12,7 +12,12 @@ const pages = readdirSync(site, { recursive: true, encoding: 'utf8' }).filter((f
 for (const page of pages) {
   const html = readFileSync(join(site, page), 'utf8');
   const old = /<base href="([^"]*)"/.exec(html)?.[1];
-  if (!old) throw new Error(`${page} has no base`);
+  if (!old) {
+    // A redirect route (such as /docs → /guides) is written as a small page without a base: point it into the folder.
+    if (!/http-equiv="refresh"/.test(html)) throw new Error(`${page} has no base`);
+    writeFileSync(join(site, page), html.replaceAll('url=/', `url=${base}`).replaceAll('href="/', `href="${base}`));
+    continue;
+  }
   // The addresses that Angular has written begin with the base. Those in the guides do not.
   writeFileSync(join(site, page), html.replaceAll(`href="${old}`, `href="${base}`));
 }
